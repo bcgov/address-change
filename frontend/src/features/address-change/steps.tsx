@@ -15,6 +15,11 @@ import type { AddressChangeFormValues } from './schema'
 
 type FormControl = Control<AddressChangeFormValues>
 
+function yesNoValue(value: boolean | null, yes: string, no: string): string {
+  if (value === null) return ''
+  return value ? yes : no
+}
+
 const digitsOnly = (maxLength: number) => (value: string) =>
   value.replace(/\D/g, '').slice(0, maxLength)
 
@@ -123,7 +128,7 @@ export const NewAddressStep: FC<{
                 aria-label="Do you have a different mailing address?"
                 name={field.name}
                 onChange={(value) => field.onChange(value === 'same')}
-                value={field.value === null ? '' : field.value ? 'same' : 'different'}
+                value={yesNoValue(field.value, 'same', 'different')}
               >
                 <Radio value="same">
                   No, my mailing address is the same as my residential address.
@@ -199,7 +204,7 @@ export const PartnersStep: FC<{ control: FormControl; notifyIcbc: boolean | null
               aria-label="Do you have a valid BC Driver’s License?"
               name={field.name}
               onChange={(value) => field.onChange(value === 'yes')}
-              value={field.value === null ? '' : field.value ? 'yes' : 'no'}
+              value={yesNoValue(field.value, 'yes', 'no')}
             >
               <Radio value="yes">Yes, I have a valid BC Driver’s License.</Radio>
               <Radio value="no">No, I do not have a valid BC Driver’s License.</Radio>

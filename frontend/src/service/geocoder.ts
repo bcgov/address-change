@@ -31,8 +31,11 @@ type GeocoderFeature = {
 }
 
 /** The geocoder returns numbers (e.g. civicNumber) as JSON numbers, so accept both. */
-const text = (value: unknown): string =>
-  typeof value === 'string' ? value.trim() : typeof value === 'number' ? String(value) : ''
+const text = (value: unknown): string => {
+  if (typeof value === 'string') return value.trim()
+  if (typeof value === 'number') return String(value)
+  return ''
+}
 
 export function toSuggestion(feature: GeocoderFeature): AddressSuggestion | null {
   const props = feature.properties
