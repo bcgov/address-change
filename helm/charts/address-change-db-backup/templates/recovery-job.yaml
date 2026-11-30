@@ -27,7 +27,8 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: {{ .Release.Name }}-recover-{{ $target | sha256sum | trunc 10 }}
+  # Each attempt gets its own name so failed/active Jobs can retain their logs.
+  name: {{ .Release.Name | trunc 30 | trimSuffix "-" }}-recover-{{ $target | sha256sum | trunc 10 }}-{{ randAlphaNum 8 | lower }}
 spec:
   backoffLimit: 0
   activeDeadlineSeconds: {{ .Values.recovery.activeDeadlineSeconds }}

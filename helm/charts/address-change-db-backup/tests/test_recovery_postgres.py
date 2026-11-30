@@ -2,6 +2,8 @@
 
 RUN_POSTGRES_RECOVERY_TESTS=1 python3 tests/test_recovery_postgres.py
 Requires Docker, Helm, PyYAML, and built chart dependencies.
+Uses a synthetic Spilo-like catalog fixture and PostgreSQL's real
+pg_stat_statements extension; a live Spilo environment drill is still required.
 """
 import os
 from pathlib import Path
@@ -33,6 +35,8 @@ class RecoveryPostgresTests(unittest.TestCase):
             for name in ['s3-operations.sh', 'recovery-prepare.sql', 'recovery-grants.sql']:
                 (folder / name).write_text(data[name])
             (folder / 'test.sh').write_text((CHART / 'tests/recovery-postgres.sh').read_text())
+            (folder / 'spilo-platform-fixture.sql').write_text(
+                (CHART / 'tests/spilo-platform-fixture.sql').read_text())
             client = folder / 'client'
             client.mkdir()
             aws = client / 'aws'

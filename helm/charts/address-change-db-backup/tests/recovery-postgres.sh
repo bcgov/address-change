@@ -11,6 +11,8 @@ trap 'pg_ctl -D /tmp/pgdata -m immediate stop >/dev/null' EXIT
 sql() { psql -X -v ON_ERROR_STOP=1 -d "$1" -c "$2" >/dev/null; }
 value() { psql -XAt -v ON_ERROR_STOP=1 -d "$1" -c "$2"; }
 sql postgres "CREATE ROLE $MIGRATION_ROLE LOGIN PASSWORD 'synthetic-migration'; CREATE ROLE $RUNTIME_ROLE LOGIN PASSWORD 'synthetic-runtime';"
+# All new targets now inherit the reviewed Spilo-like catalog baseline.
+psql -X -v ON_ERROR_STOP=1 -d template1 -f /ac-backup/spilo-platform-fixture.sql >/dev/null
 password_before=$(value postgres "SELECT rolpassword FROM pg_authid WHERE rolname='$MIGRATION_ROLE'")
 sql postgres "CREATE DATABASE fixture_source OWNER $MIGRATION_ROLE"
 sql fixture_source "SET ROLE $MIGRATION_ROLE; CREATE SCHEMA address_change; CREATE TABLE address_change.fixture_record(id integer PRIMARY KEY, payload text); INSERT INTO address_change.fixture_record VALUES (42,'synthetic-data');"
@@ -33,6 +35,9 @@ test "$(value address_change 'SELECT id FROM address_change.fixture_record')" = 
 test "$(value address_change "SELECT has_table_privilege('$RUNTIME_ROLE','address_change.fixture_record','SELECT')")" = t
 test "$(value postgres "SELECT rolpassword FROM pg_authid WHERE rolname='$MIGRATION_ROLE'")" = "$password_before"
 echo 'Restored existing bootstrapped database; runtime grants and passwords preserved'
+test "$(value address_change "SELECT count(*) FROM pg_namespace WHERE nspname IN ('user_management','metric_helpers')")" = 2
+test "$(value address_change "SELECT count(*) FROM pg_extension WHERE extname='pg_stat_statements'")" = 1
+echo 'Inherited platform schemas, helper views/functions, and extension remain intact'
 reject 'second restore into populated database'
 test "$(value address_change 'SELECT count(*) FROM address_change.fixture_record')" = 1
 for object in \
@@ -40,11 +45,25 @@ for object in \
   'CREATE VIEW address_change.sentinel AS SELECT 1 AS id' \
   'CREATE SEQUENCE address_change.sentinel' \
   "CREATE FUNCTION address_change.sentinel() RETURNS int LANGUAGE sql AS 'SELECT 1'" \
+  'CREATE TABLE public.sentinel(id int)' \
+  'CREATE TABLE user_management.sentinel(id int)' \
+  'CREATE TABLE metric_helpers.table_bloat_table(id int)' \
+  'CREATE VIEW metric_helpers.unreviewed AS SELECT 1 AS id' \
+  "CREATE FUNCTION user_management.random_password(text) RETURNS text LANGUAGE sql AS 'SELECT NULL::text'" \
   'CREATE SCHEMA unexpected'; do
   reset_target
   sql address_change "$object"
   reject "$object"
 done
+reset_target
+sql address_change "ALTER FUNCTION user_management.random_password(integer) OWNER TO $MIGRATION_ROLE"
+reject 'platform helper with non-platform owner'
+reset_target
+sql address_change "ALTER SCHEMA metric_helpers OWNER TO $MIGRATION_ROLE"
+reject 'platform schema with non-platform owner'
+reset_target
+sql address_change 'CREATE EXTENSION hstore SCHEMA public'
+reject 'unreviewed public extension'
 reset_target
 sql postgres 'ALTER DATABASE address_change OWNER TO postgres'
 reject 'wrong database owner'

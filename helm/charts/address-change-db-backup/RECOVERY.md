@@ -12,7 +12,13 @@ grants. It uses the roles established by the bootstrap chart.
 `existing-empty` is not an overwrite mode. It rejects user objects (including
 empty tables, views, sequences, and functions), unexpected schemas, large
 objects, a different database/schema owner, or other connections to the target.
-It permits bootstrap's default grants. The empty `address_change` schema is
+It permits bootstrap's default grants and a narrow, postgres-owned Spilo 4.1-p2
+platform baseline: reviewed user-management/metric-helper functions and views,
+and members of `pg_stat_statements`, `pg_stat_kcache`, and `set_user` in `public`.
+This is not a schema-wide exemption: additional tables/functions, unreviewed
+extensions, and ownership changes are rejected. Review the SQL allowlist when
+changing the Spilo image or enabled extensions. Platform objects remain intact.
+The empty `address_change` schema is
 removed without `CASCADE` so the archive can recreate it. Preparation, restore,
 and grants run in one transaction; a failure rolls back those changes. It does
 not change role passwords. Application writers must remain stopped throughout;
@@ -118,6 +124,13 @@ Restore failures can report a PostgreSQL SQLSTATE and script line. A failed SQL
 transaction can leave the newly created database allocated. Keep it for
 investigation or remove it after confirming its identity and use a fresh target
 for the retry.
+
+Every rendered recovery attempt has a unique Job name. Failed Jobs and their
+logs are retained; do not delete an active Job merely to retry. In
+`existing-empty` mode, fix the refusal/failure cause and submit a new attempt
+against the still-empty target. The target checks run again. In `new-database`
+mode, a failed attempt may have allocated its database, so use a new unused
+database name or separately review cleanup before retrying.
 
 ## 4. Validate and cut over
 
