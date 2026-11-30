@@ -208,6 +208,7 @@ jobs:
               -p OIDC_SUBMISSION_SCOPE="${{ vars.OIDC_SUBMISSION_SCOPE }}"
               -p ENCRYPTION_KEY_ID="${{ vars.ENCRYPTION_KEY_ID }}"
               -p FLAT_FILE_JOB_SUSPEND="${{ vars.FLAT_FILE_JOB_SUSPEND || 'true' }}"
+              -p S3_SECRET="${{ vars.S3_SECRET || 'address-change-s3' }}"
               -p DATA_RETENTION_DAYS="${{ vars.DATA_RETENTION_DAYS || '30' }}"
               -p DATA_PURGE_S3_FLAT_FILES="${{ vars.DATA_PURGE_S3_FLAT_FILES || 'true' }}"
               -p S3_RETENTION_DAYS="${{ vars.S3_RETENTION_DAYS || '60' }}"

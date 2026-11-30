@@ -109,6 +109,9 @@ parameters:
   - name: FLAT_FILE_JOB_SUSPEND
     description: Set false only in environments configured for partner deliveries
     value: "true"
+  - name: S3_SECRET
+    description: Optional Secret with bucket, endpoint, region, and AWS credential keys
+    value: address-change-s3
 objects:
   - apiVersion: apps/v1
     kind: Deployment
