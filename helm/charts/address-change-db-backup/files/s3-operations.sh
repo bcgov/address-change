@@ -56,6 +56,12 @@ case "${1:-}" in
     grep -Fq 'Successfully verified backup:' "$work/verify.log"
     ;;
   restore)
+    mode=${RECOVERY_MODE:-new-database}
+    case "$mode" in
+      new-database|existing-empty) ;;
+      *) echo 'Unknown recovery mode' >&2; exit 1 ;;
+    esac
+    echo "Recovery mode: $mode"
     export PGPASSWORD="$RECOVERY_PASSWORD"
     object="$RECOVERY_OBJECT"
     if [[ -z "$object" ]]; then
@@ -78,11 +84,20 @@ case "${1:-}" in
       END { if (!started) exit 1 }
     ' > "$work/database.sql"
     psql -X -d postgres -v ON_ERROR_STOP=1 -v target="$RECOVERY_DATABASE" \
+      -v create_target="$([[ "$mode" == new-database ]] && echo true || echo false)" \
       -v owner="$MIGRATION_ROLE" -v runtime="$RUNTIME_ROLE" <<'SQL'
 SELECT count(*) = 2 AS roles_ready FROM pg_roles
 WHERE rolname IN (:'runtime', :'owner') AND rolcanlogin \gset
 \if :roles_ready
+\if :create_target
 SELECT format('CREATE DATABASE %I OWNER %I', :'target', :'owner') \gexec
+\else
+SELECT EXISTS (SELECT FROM pg_database WHERE datname = :'target') AS target_exists \gset
+\if :target_exists
+\else
+DO $$ BEGIN RAISE EXCEPTION 'Bootstrap the recovery target database first'; END $$;
+\endif
+\endif
 \else
 DO $$ BEGIN RAISE EXCEPTION 'Bootstrap migration and runtime roles must already exist'; END $$;
 \endif
@@ -90,11 +105,11 @@ SQL
     psql -X -d "$RECOVERY_DATABASE" --single-transaction -v ON_ERROR_STOP=1 -v VERBOSITY=sqlstate -v SHOW_CONTEXT=never \
       -v database_name="$RECOVERY_DATABASE" -v schema_name=address_change \
       -v migration_user="$MIGRATION_ROLE" -v runtime_user="$RUNTIME_ROLE" \
-      -f "$work/database.sql" -f /ac-backup/recovery-grants.sql > "$work/restore.log" 2>&1 ||
+      -f /ac-backup/recovery-prepare.sql -f "$work/database.sql" -f /ac-backup/recovery-grants.sql > "$work/restore.log" 2>&1 ||
       {
         # Report only SQLSTATE and the script line. Error details can contain row data.
         grep -E '^psql:.*:[0-9]+: ERROR:  [0-9A-Z]{5}$' "$work/restore.log" >&2 || true
-        echo 'Restore failed. The new database was created, and the restore transaction failed.' >&2
+        echo 'Restore failed. Empty-target checks, archive restore, and grants were rolled back; inspect the target before retrying.' >&2
         exit 1
       }
     echo "Restored $object into $RECOVERY_DATABASE"

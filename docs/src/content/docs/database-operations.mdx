@@ -20,6 +20,13 @@ For a new environment, prepare Vault credentials, provision Patroni, bootstrap
 the database, redeploy the application to run Flyway, then deploy backups.
 Create a new backup after migrations and verify the uploaded archive.
 
+For disaster recovery, restore **before** starting the application or Flyway.
+Choose `recovery_mode=existing-empty` and the normal bootstrapped database name.
+This mode rejects a populated target and other target-database connections;
+application writers must remain stopped. Use an exact known-good archive and
+pause scheduled backups during recovery. The default `new-database` mode still
+restores into a separate database for corruption investigation.
+
 Database runtime credentials are read from Vault. GitHub retains only deployment
 authentication; S3 endpoint and bucket settings remain workflow variables.
 See [runtime secrets](./runtime-secrets) for the application credential paths.
