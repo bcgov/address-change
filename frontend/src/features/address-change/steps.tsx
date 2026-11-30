@@ -1,6 +1,6 @@
 import type { FC } from 'react'
-import type { Control } from 'react-hook-form'
-import { Button } from '@bcgov/design-system-react-components'
+import { Controller, type Control } from 'react-hook-form'
+import { Button, InlineAlert, Radio, RadioGroup } from '@bcgov/design-system-react-components'
 import AddressFields from '@/components/common/AddressFields'
 import CheckboxField from '@/components/common/CheckboxField'
 import FormField from '@/components/common/FormField'
@@ -9,11 +9,16 @@ import LoadingPanel from '@/components/common/LoadingPanel'
 import type { UserSummary } from '@/auth/claims'
 import type { AddressSuggestion } from '@/service/geocoder'
 import { COLLECTION_NOTICE } from './collection-notice'
-import { formatAddress, formatDate, PARTNER_NAMES } from './format'
+import { formatAddress, formatDate, PARTNER_NAMES, toAddressLike } from './format'
 import IcbcLicenceDiagram from './IcbcLicenceDiagram'
 import type { AddressChangeFormValues } from './schema'
 
 type FormControl = Control<AddressChangeFormValues>
+
+function yesNoValue(value: boolean | null, yes: string, no: string): string {
+  if (value === null) return ''
+  return value ? yes : no
+}
 
 const digitsOnly = (maxLength: number) => (value: string) =>
   value.replace(/\D/g, '').slice(0, maxLength)
@@ -87,13 +92,75 @@ export const ReviewInformationStep: FC<{ control: FormControl; user: UserSummary
 
 export const NewAddressStep: FC<{
   control: FormControl
-  mailingSame: boolean
+  page: number
+  residentialStreetType: string
+  mailingStreetType: string
+  residentialStreetDirection: string
+  mailingStreetDirection: string
   onResidentialSelected: (suggestion: AddressSuggestion) => void
   onMailingSelected: (suggestion: AddressSuggestion) => void
-}> = ({ control, mailingSame, onResidentialSelected, onMailingSelected }) => (
-  <>
-    <FormSection title="When does your address change?">
-      <div className="field-grid">
+}> = ({
+  control,
+  page,
+  residentialStreetType,
+  mailingStreetType,
+  residentialStreetDirection,
+  mailingStreetDirection,
+  onResidentialSelected,
+  onMailingSelected,
+}) => {
+  if (page === 2) {
+    return (
+      <>
+        <div className="why-asking">
+          <h4>Why we are asking</h4>
+          <p>
+            Some services may send documents by mail, so we need to know if your mailing address is
+            different from your residential address.
+          </p>
+        </div>
+        <Controller
+          control={control}
+          name="mailingSameAsResidential"
+          render={({ field }) => (
+            <div className="radio-card-group">
+              <RadioGroup
+                aria-label="Do you have a different mailing address?"
+                name={field.name}
+                onChange={(value) => field.onChange(value === 'same')}
+                value={yesNoValue(field.value, 'same', 'different')}
+              >
+                <Radio value="same">
+                  No, my mailing address is the same as my residential address.
+                </Radio>
+                <Radio value="different">Yes, use a different mailing address.</Radio>
+              </RadioGroup>
+            </div>
+          )}
+        />
+      </>
+    )
+  }
+  if (page === 3) {
+    return (
+      <>
+        <p className="app-card-description">
+          Enter the mailing address you want services to use for mail.
+        </p>
+        <AddressFields
+          control={control}
+          onAddressSelected={onMailingSelected}
+          prefix="mailingAddress"
+          searchLabel="Search for a BC mailing address"
+          streetDirection={mailingStreetDirection}
+          streetType={mailingStreetType}
+        />
+      </>
+    )
+  }
+  if (page === 0) {
+    return (
+      <div className="field-grid field-grid--three">
         <FormField
           control={control}
           description="The date your new address takes effect."
@@ -103,54 +170,56 @@ export const NewAddressStep: FC<{
           type="date"
         />
       </div>
-    </FormSection>
-    <AddressFields
-      control={control}
-      legend="New residential address"
-      lockToBritishColumbia
-      onAddressSelected={onResidentialSelected}
-      prefix="residentialAddress"
-    />
-    <FormSection title="Mailing address">
-      <CheckboxField
-        control={control}
-        label="Your mailing address is the same as your residential address"
-        name="mailingSameAsResidential"
-      />
-    </FormSection>
-    {!mailingSame && (
+    )
+  }
+  return (
+    <>
+      <p className="app-card-description">
+        Search for your address in B.C. to automatically fill in the details.
+      </p>
       <AddressFields
         control={control}
-        legend="New mailing address"
-        lockToBritishColumbia
-        onAddressSelected={onMailingSelected}
-        prefix="mailingAddress"
+        onAddressSelected={onResidentialSelected}
+        prefix="residentialAddress"
+        searchLabel="Search for a BC address"
+        streetDirection={residentialStreetDirection}
+        streetType={residentialStreetType}
       />
-    )}
-  </>
-)
+    </>
+  )
+}
 
-export const PartnersStep: FC<{ control: FormControl; notifyIcbc: boolean }> = ({
+export const PartnersStep: FC<{ control: FormControl; notifyIcbc: boolean | null }> = ({
   control,
   notifyIcbc,
 }) => (
   <>
-    <FormSection
-      description="Choose which services should be told about your new address."
-      hideTitle
-      title="Who needs to know?"
-    >
-      <div className="checkbox-group">
-        <CheckboxField
-          control={control}
-          isDisabled
-          label="BC Services Card (BCSC)"
-          name="notifyBcsc"
-        />
-        <CheckboxField control={control} label="BC Drivers License (ICBC)" name="notifyIcbc" />
-      </div>
+    <FormSection hideTitle title="Partner details">
+      <Controller
+        control={control}
+        name="notifyIcbc"
+        render={({ field }) => (
+          <div className="radio-card-group">
+            <RadioGroup
+              aria-label="Do you have a valid BC Driver’s License?"
+              name={field.name}
+              onChange={(value) => field.onChange(value === 'yes')}
+              value={yesNoValue(field.value, 'yes', 'no')}
+            >
+              <Radio value="yes">Yes, I have a valid BC Driver’s License.</Radio>
+              <Radio value="no">No, I do not have a valid BC Driver’s License.</Radio>
+            </RadioGroup>
+          </div>
+        )}
+      />
     </FormSection>
-    {notifyIcbc && (
+    {notifyIcbc === false && (
+      <InlineAlert
+        description="If you have a BCID photo card, please go to your local ICBC or Service BC office"
+        variant="info"
+      />
+    )}
+    {notifyIcbc === true && (
       <FormSection
         description="ICBC needs these details to match your record. Enter them exactly as they appear on your driver’s licence."
         title="ICBC requirements"
@@ -186,7 +255,6 @@ export const PartnersStep: FC<{ control: FormControl; notifyIcbc: boolean }> = (
             <FormField
               autoComplete="off"
               control={control}
-              description="Usually your mother's maiden name."
               isRequired
               isSecret
               label="Security keyword"
@@ -199,7 +267,6 @@ export const PartnersStep: FC<{ control: FormControl; notifyIcbc: boolean }> = (
     )}
   </>
 )
-
 type ReviewProps = {
   values: AddressChangeFormValues
   user: UserSummary
@@ -250,12 +317,12 @@ export const ReviewSubmitStep: FC<ReviewProps> = ({ values, user, onEdit }) => {
         onEdit={onEdit}
         rows={[
           ['Effective date', formatDate(values.effectiveDate)],
-          ['New residential address', formatAddress(values.residentialAddress)],
+          ['New residential address', formatAddress(toAddressLike(values.residentialAddress))],
           [
             'Mailing address',
-            values.mailingSameAsResidential
-              ? 'Same as residential address'
-              : formatAddress(values.mailingAddress),
+            values.mailingSameAsResidential === false
+              ? formatAddress(toAddressLike(values.mailingAddress))
+              : 'Same as residential address',
           ],
         ]}
         step={2}
@@ -267,15 +334,15 @@ export const ReviewSubmitStep: FC<ReviewProps> = ({ values, user, onEdit }) => {
           ['Services to notify', partners],
           ...(values.notifyIcbc
             ? ([
-                ['Driver’s licence number', values.icbc.driversLicenseNumber],
+                ['Driverâ€™s licence number', values.icbc.driversLicenseNumber],
                 ['Height', `${values.icbc.heightCm} cm`],
                 ['Weight', `${values.icbc.weightKg} kg`],
-                ['Security keyword', '•'.repeat(Math.max(values.icbc.securityKeyword.length, 4))],
+                ['Security keyword', 'â€¢'.repeat(Math.max(values.icbc.securityKeyword.length, 4))],
               ] as [string, string][])
             : []),
         ]}
-        step={3}
-        title="Who needs to know?"
+        step={5}
+        title="Partner details"
       />
     </>
   )
@@ -283,7 +350,7 @@ export const ReviewSubmitStep: FC<ReviewProps> = ({ values, user, onEdit }) => {
 
 export const SubmittingPanel: FC = () => (
   <LoadingPanel
-    title="Submitting your request…"
+    title="Submitting your requestâ€¦"
     description="Please wait. Do not close this page."
   />
 )

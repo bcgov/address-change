@@ -1,5 +1,5 @@
 # Build static assets (SPA)
-FROM node:26.13.0-bookworm-slim AS static
+FROM node:26.13.1-bookworm-slim AS static
 
 # Copy, build static files; see .dockerignore for exclusions
 WORKDIR /app
@@ -7,7 +7,7 @@ COPY . ./
 RUN npm run deploy
 
 # Build custom Caddy binary with Coraza WAF plugin
-FROM caddy:2.11.8-builder AS caddy
+FROM caddy:2.11.9-builder AS caddy
 # Install CA certificates for Go module downloads; libcap for setcap
 RUN apk add --no-cache ca-certificates libcap
 RUN xcaddy build \
@@ -28,6 +28,7 @@ COPY --from=caddy /usr/bin/caddy /usr/bin/caddy
 COPY --from=static /app/dist /srv
 COPY Caddyfile /etc/caddy/Caddyfile
 COPY coraza.conf /etc/caddy/coraza.conf
+COPY errors /etc/caddy/errors
 
 # Set permissions for static files (OpenShift-compatible)
 # OpenShift uses random UIDs but assigns them to root group (GID 0)

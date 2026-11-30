@@ -1,0 +1,132 @@
+name: Address Change database operations
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Database operation
+        type: choice
+        options: [provision-patroni, configure-patroni, bootstrap, deploy-backup, recover]
+        default: bootstrap
+        required: true
+      environment:
+        description: Target OpenShift environment
+        type: choice
+        options: [test, prod]
+        required: true
+      recovery_database:
+        description: Target database (unused for new-database; bootstrapped application DB for existing-empty)
+        type: string
+      recovery_mode:
+        description: Recovery target mode (keep application writers stopped for existing-empty)
+        type: choice
+        options: [new-database, existing-empty]
+        default: new-database
+      recovery_archive:
+        description: Exact S3 archive filename (blank selects latest)
+        type: string
+  workflow_call:
+    inputs:
+      operation:
+        description: provision-patroni, configure-patroni, bootstrap, deploy-backup, or recover
+        type: string
+        required: true
+      environment:
+        description: Target environment (test or prod)
+        type: string
+        required: true
+      recovery_database:
+        description: Target database for recovery
+        type: string
+        default: ""
+      recovery_mode:
+        description: new-database or existing-empty
+        type: string
+        default: new-database
+      recovery_archive:
+        description: Exact S3 archive filename (blank selects latest)
+        type: string
+        default: ""
+    secrets:
+      OC_TOKEN:
+        description: Deployment token; the selected environment's OC_TOKEN takes precedence
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: address-change-database-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validate database inputs
+    runs-on: ubuntu-26.04
+    timeout-minutes: 2
+    steps:
+      - name: Validate inputs before selecting a deployment environment
+        shell: bash
+        env:
+          OPERATION: ${{ inputs.operation }}
+          TARGET_ENV: ${{ inputs.environment }}
+          RECOVERY_MODE: ${{ inputs.recovery_mode }}
+          RECOVERY_DATABASE: ${{ inputs.recovery_database }}
+        run: |
+          set -euo pipefail
+          case "$TARGET_ENV" in
+            test|prod) ;;
+            *) echo '::error::environment must be test or prod'; exit 1 ;;
+          esac
+          case "$OPERATION" in
+            provision-patroni|configure-patroni|bootstrap|deploy-backup|recover) ;;
+            *) echo '::error::Unsupported database operation'; exit 1 ;;
+          esac
+          case "$RECOVERY_MODE" in
+            new-database|existing-empty) ;;
+            *) echo '::error::Unsupported recovery mode'; exit 1 ;;
+          esac
+          if [[ "$OPERATION" == recover && -z "$RECOVERY_DATABASE" ]]; then
+            echo '::error::recovery_database is required for recovery'
+            exit 1
+          fi
+  database:
+    needs: [validate]
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    timeout-minutes: 80
+    environment: ${{ inputs.environment }}
+    env:
+      OPERATION: ${{ inputs.operation }}
+      TARGET_ENV: ${{ inputs.environment }}
+      RECOVERY_DATABASE: ${{ inputs.recovery_database }}
+      RECOVERY_MODE: ${{ inputs.recovery_mode }}
+      RECOVERY_ARCHIVE: ${{ inputs.recovery_archive }}
+      OC_NAMESPACE: ${{ vars.OC_NAMESPACE }}
+      OC_SERVER: ${{ vars.OC_SERVER }}
+      S3_ENDPOINT: ${{ vars.S3_ENDPOINT }}
+      S3_BUCKET: ${{ vars.S3_BUCKET }}
+      S3_PREFIX: ${{ vars.S3_PREFIX }}
+      S3_REGION: ${{ vars.S3_REGION }}
+      VAULT_S3_PATH: ${{ vars.VAULT_S3_PATH }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Helm and OpenShift clients
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          helm_archive=helm-v4.3.1-linux-amd64.tar.gz
+          curl -fsSLO "https://get.helm.sh/$helm_archive"
+          curl -fsSLO "https://get.helm.sh/$helm_archive.sha256sum"
+          sha256sum --check "$helm_archive.sha256sum"
+          tar -xzf "$helm_archive" linux-amd64/helm
+          install -m 755 linux-amd64/helm "$RUNNER_TEMP/helm"
+          curl -fsSL https://mirror.openshift.com/pub/openshift-v4/clients/ocp/stable/openshift-client-linux.tar.gz |
+            tar -xz -C "$RUNNER_TEMP" oc
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Run database operation
+        env:
+          OC_TOKEN: ${{ secrets.OC_TOKEN }}
+          KUBECONFIG: ${{ runner.temp }}/address-change-kubeconfig
+        run: bash .github/scripts/address-change-database.sh

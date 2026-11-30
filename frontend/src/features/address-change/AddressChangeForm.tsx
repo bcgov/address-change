@@ -4,17 +4,20 @@ import { useForm } from 'react-hook-form'
 import { AlertBanner, Button } from '@bcgov/design-system-react-components'
 import { useAuth } from '@/auth/auth-context'
 import { zodResolver } from '@/utils/zod-resolver'
-import type { AddressSuggestion } from '@/service/geocoder'
+import { splitAddress, type AddressSuggestion } from '@/service/geocoder'
 import { submitAddressChange } from './api'
 import {
   addressChangeFormSchema,
   areFieldsValid,
   defaultFormValues,
+  mailingPageFields,
   mergeDraftValues,
   stepFields,
   toAddressChangeRequest,
+  withValidFieldsOnly,
   type AddressChangeFormValues,
 } from './schema'
+import LastSaved from './LastSaved'
 import StepIndicator from './StepIndicator'
 import {
   CollectionNoticeStep,
@@ -30,11 +33,24 @@ import { useRequestDraft } from './useRequestDraft'
 export const STEP_LABELS = [
   'Collection notice',
   'Review your information',
-  'Provide new address',
-  'Who needs to know?',
+  'Effective date',
+  'Residential address',
+  'Mailing address',
+  'Partner details',
   'Review and submit',
 ]
 const LAST_STEP = STEP_LABELS.length - 1
+const MAILING_STEP = 4
+const STEP_TITLES = [
+  'Collection notice',
+  'Review your information',
+  'When does your new address take effect?',
+  'Enter your new residential address',
+  'Do you have a different mailing address?',
+  'Do you have a valid BC Driver’s License?',
+  'Review and submit',
+]
+const MAILING_ADDRESS_TITLE = 'Enter your mailing address'
 
 export type InitialDraft = {
   idempotencyKey: string
@@ -61,10 +77,13 @@ const AddressChangeForm: FC<Props> = ({
   const draft = useRequestDraft(initialDraft?.idempotencyKey)
   const draftAnnouncedRef = useRef(Boolean(initialDraft))
   const [step, setStep] = useState(() => Math.min(Math.max(initialDraft?.step ?? 0, 0), LAST_STEP))
+  const [addressPage, setAddressPage] = useState(0)
   const [phase, setPhase] = useState<'editing' | 'submitting' | 'done'>('editing')
   const [requestId, setRequestId] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [isSaving, setIsSaving] = useState(false)
+  const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null)
+  const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
   const { control, handleSubmit, watch, setValue, getValues, trigger, formState } =
     useForm<AddressChangeFormValues>({
@@ -86,34 +105,51 @@ const AddressChangeForm: FC<Props> = ({
     headingRef.current?.focus({ preventScroll: true })
   }, [step, phase])
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: capture the loaded draft once on mount
+  useEffect(() => {
+    if (initialDraft) setSavedSnapshot(JSON.stringify(getValues()))
+  }, [])
+
   if (!user) return null
   const fields = stepFields(Boolean(user.birthdate))
 
   const fillAddress = (prefix: 'residentialAddress' | 'mailingAddress') => {
     return (suggestion: AddressSuggestion) => {
       const options = { shouldDirty: true, shouldValidate: formState.isSubmitted }
-      setValue(`${prefix}.addressLineOne`, suggestion.addressLineOne, options)
-      setValue(`${prefix}.addressLineTwo`, '', options)
+      setValue(`${prefix}.unit`, suggestion.unit, options)
+      setValue(`${prefix}.streetNumber`, suggestion.streetNumber, options)
+      setValue(`${prefix}.streetName`, suggestion.streetName, options)
+      setValue(`${prefix}.streetType`, suggestion.streetType, options)
+      setValue(`${prefix}.streetDirection`, suggestion.streetDirection, options)
       setValue(`${prefix}.locality`, suggestion.locality, options)
+      setValue(`${prefix}.postalCode`, '', options)
       setValue(`${prefix}.region`, 'BC', options)
       setValue(`${prefix}.country`, suggestion.country, options)
     }
   }
 
-  const goTo = async (target: number, { blockOnFailure }: { blockOnFailure: boolean }) => {
+  const goTo = async (
+    target: number,
+    { blockOnFailure, page = 0 }: { blockOnFailure: boolean; page?: number },
+  ) => {
     setError(null)
     setIsSaving(true)
+    const snapshot = JSON.stringify(getValues())
     try {
       const savedId = await draft.save(target, getValues())
+      setSavedSnapshot(snapshot)
+      setLastSavedAt(new Date())
       if (!draftAnnouncedRef.current) {
         draftAnnouncedRef.current = true
         onDraftCreated?.(savedId)
       }
+      setAddressPage(page)
       setStep(target)
     } catch {
       if (blockOnFailure) {
         setError('We could not save your progress. Please try again.')
       } else {
+        setAddressPage(page)
         setStep(target)
       }
     } finally {
@@ -121,9 +157,47 @@ const AddressChangeForm: FC<Props> = ({
     }
   }
 
+  const pageFields = step === MAILING_STEP ? mailingPageFields[addressPage] : fields[step]
+  const lastMailingPage = mailingSame === false ? 1 : 0
+
   const next = async () => {
-    const valid = fields[step].length === 0 || (await trigger([...fields[step]]))
-    if (valid) await goTo(step + 1, { blockOnFailure: true })
+    const valid = pageFields.length === 0 || (await trigger([...pageFields]))
+    if (!valid) return
+    if (step === MAILING_STEP && addressPage < lastMailingPage) {
+      await goTo(step, { blockOnFailure: true, page: addressPage + 1 })
+    } else {
+      await goTo(step + 1, { blockOnFailure: true })
+    }
+  }
+
+  const back = () => {
+    if (step === MAILING_STEP && addressPage > 0) {
+      void goTo(step, { blockOnFailure: false, page: addressPage - 1 })
+    } else if (step === MAILING_STEP + 1) {
+      void goTo(MAILING_STEP, { blockOnFailure: false, page: lastMailingPage })
+    } else {
+      void goTo(step - 1, { blockOnFailure: false })
+    }
+  }
+
+  const saveDraft = async () => {
+    setError(null)
+    setIsSaving(true)
+    const values = getValues()
+    const snapshot = JSON.stringify(values)
+    try {
+      const savedId = await draft.save(step, withValidFieldsOnly(values, fields[step]))
+      setSavedSnapshot(snapshot)
+      setLastSavedAt(new Date())
+      if (!draftAnnouncedRef.current) {
+        draftAnnouncedRef.current = true
+        onDraftCreated?.(savedId)
+      }
+    } catch {
+      setError('We could not save your draft. Please try again.')
+    } finally {
+      setIsSaving(false)
+    }
   }
 
   const firstInvalidStep = (errors: Record<string, unknown>) =>
@@ -134,8 +208,9 @@ const AddressChangeForm: FC<Props> = ({
       setError(null)
       setPhase('submitting')
       try {
+        const oldParts = user.currentAddress ? await splitAddress(user.currentAddress) : null
         const ack = await submitAddressChange(
-          toAddressChangeRequest(values, user, draft.idempotencyKey),
+          toAddressChangeRequest(values, user, draft.idempotencyKey, oldParts),
         )
         setRequestId(ack.requestId)
         setPhase('done')
@@ -147,7 +222,17 @@ const AddressChangeForm: FC<Props> = ({
     },
     (errors) => {
       const target = firstInvalidStep(errors as Record<string, unknown>)
-      if (target >= 0 && target !== step) setStep(target)
+      if (target >= 0 && target !== step) {
+        setAddressPage(
+          target === MAILING_STEP
+            ? Math.max(
+                mailingPageFields.findIndex((names) => names.some((name) => name in errors)),
+                0,
+              )
+            : 0,
+        )
+        setStep(target)
+      }
     },
   )
 
@@ -165,68 +250,90 @@ const AddressChangeForm: FC<Props> = ({
 
   return (
     <form aria-label="Address change request" noValidate onSubmit={onFormSubmit}>
-      <StepIndicator
-        current={step}
-        isDisabled={isSaving}
-        onSelect={(target) => void goTo(target, { blockOnFailure: false })}
-        steps={STEP_LABELS}
-      />
-      <h3 className="step-heading" ref={headingRef} tabIndex={-1}>
-        {STEP_LABELS[step]}
-      </h3>
-
-      {step === 0 && <CollectionNoticeStep control={control} />}
-      {step === 1 && <ReviewInformationStep control={control} user={user} />}
-      {step === 2 && (
-        <NewAddressStep
-          control={control}
-          mailingSame={mailingSame}
-          onMailingSelected={fillAddress('mailingAddress')}
-          onResidentialSelected={fillAddress('residentialAddress')}
+      {step > 0 && (
+        <StepIndicator
+          current={step - 1}
+          isDisabled={isSaving}
+          onSelect={(target) => void goTo(target + 1, { blockOnFailure: false })}
+          steps={STEP_LABELS.slice(1)}
         />
       )}
-      {step === 3 && <PartnersStep control={control} notifyIcbc={notifyIcbc} />}
-      {step === 4 && (
-        <ReviewSubmitStep
-          onEdit={(target) => void goTo(target, { blockOnFailure: false })}
-          user={user}
-          values={getValues()}
-        />
-      )}
+      <div className="step-card">
+        <div className="step-card-body">
+          <h3 className="step-heading" ref={headingRef} tabIndex={-1}>
+            {step === MAILING_STEP && addressPage === 1 ? MAILING_ADDRESS_TITLE : STEP_TITLES[step]}
+          </h3>
 
-      {error && (
-        <div className="form-alert" role="alert">
-          <AlertBanner variant="danger">{error}</AlertBanner>
+          {step === 0 && <CollectionNoticeStep control={control} />}
+          {step === 1 && <ReviewInformationStep control={control} user={user} />}
+          {step >= 2 && step <= MAILING_STEP && (
+            <NewAddressStep
+              control={control}
+              mailingStreetDirection={currentValues.mailingAddress.streetDirection}
+              mailingStreetType={currentValues.mailingAddress.streetType}
+              residentialStreetDirection={currentValues.residentialAddress.streetDirection}
+              onMailingSelected={fillAddress('mailingAddress')}
+              onResidentialSelected={fillAddress('residentialAddress')}
+              page={step === MAILING_STEP ? step - 2 + addressPage : step - 2}
+              residentialStreetType={currentValues.residentialAddress.streetType}
+            />
+          )}
+          {step === 5 && <PartnersStep control={control} notifyIcbc={notifyIcbc} />}
+          {step === 6 && (
+            <ReviewSubmitStep
+              onEdit={(target) => void goTo(target, { blockOnFailure: false })}
+              user={user}
+              values={getValues()}
+            />
+          )}
+
+          {error && (
+            <div className="form-alert" role="alert">
+              <AlertBanner onClose={() => setError(null)} variant="danger">
+                {error}
+              </AlertBanner>
+            </div>
+          )}
         </div>
-      )}
 
-      <div className="form-actions">
-        {step > 0 && (
-          <Button
-            isDisabled={isSaving}
-            onPress={() => void goTo(step - 1, { blockOnFailure: false })}
-            variant="secondary"
-          >
-            Previous
-          </Button>
-        )}
-        {onCancel && step === 0 && (
-          <Button onPress={onCancel} variant="tertiary">
-            Cancel
-          </Button>
-        )}
-        {step < LAST_STEP ? (
-          <Button
-            isDisabled={isSaving || !areFieldsValid(currentValues, fields[step])}
-            onPress={() => void next()}
-          >
-            Continue
-          </Button>
-        ) : (
-          <Button isDisabled={isSaving} type="submit">
-            Submit request
-          </Button>
-        )}
+        <div className="form-actions">
+          {step > 0 && (
+            <div className="form-actions-start">
+              <Button isDisabled={isSaving} onPress={back} variant="tertiary">
+                Back
+              </Button>
+              {step > 1 && <LastSaved savedAt={lastSavedAt} />}
+            </div>
+          )}
+          {onCancel && step === 0 && (
+            <Button onPress={onCancel} variant="tertiary">
+              Cancel
+            </Button>
+          )}
+          {step < LAST_STEP ? (
+            <>
+              {step > 1 && (
+                <Button
+                  isDisabled={isSaving || JSON.stringify(currentValues) === savedSnapshot}
+                  onPress={() => void saveDraft()}
+                  variant="secondary"
+                >
+                  Save draft
+                </Button>
+              )}
+              <Button
+                isDisabled={isSaving || !areFieldsValid(currentValues, pageFields)}
+                onPress={() => void next()}
+              >
+                Continue
+              </Button>
+            </>
+          ) : (
+            <Button isDisabled={isSaving} type="submit">
+              Continue
+            </Button>
+          )}
+        </div>
       </div>
     </form>
   )

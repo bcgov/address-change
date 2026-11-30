@@ -34,6 +34,9 @@ const validRequest: AddressChangeRequest = {
   oldAddress: {
     country: 'CA',
     addressLineOne: '1 Test Street',
+    streetNumber: '1',
+    streetName: 'Test',
+    streetType: 'St',
     locality: 'Victoria',
     region: 'BC',
     postalCode: 'V8V 1X4',
@@ -42,6 +45,11 @@ const validRequest: AddressChangeRequest = {
     country: 'CA',
     addressLineOne: '2 Test Street',
     addressLineTwo: 'Unit 5',
+    unitNumber: '5',
+    streetNumber: '2',
+    streetName: 'Test',
+    streetType: 'St',
+    streetDirection: 'N',
     locality: 'Vancouver',
     region: 'BC',
     postalCode: 'V5K 0A1',
@@ -267,6 +275,20 @@ describe('AddressChange intake HTTP + SQL integration', () => {
       mailing_province: validRequest.newAddress.region,
       mailing_postal_code: validRequest.newAddress.postalCode,
       mailing_country: validRequest.newAddress.country,
+      new_unit_number: '5',
+      new_street_number: '2',
+      new_street_name: 'Test',
+      new_street_type: 'St',
+      new_street_direction: 'N',
+      mailing_unit_number: '5',
+      mailing_street_number: '2',
+      mailing_street_name: 'Test',
+      mailing_street_type: 'St',
+      mailing_street_direction: 'N',
+      old_street_number: '1',
+      old_street_name: 'Test',
+      old_street_type: 'St',
+      old_unit_number: null,
     })
   })
   it.each(['COMPLETED', 'CLOSED'])(
@@ -356,7 +378,6 @@ describe('AddressChange intake HTTP + SQL integration', () => {
     { ...validRequest, ownerSub: 'untrusted-user' },
     { ...validRequest, person: { ...validRequest.person, dateOfBirth: 'private-invalid-value' } },
     { ...validRequest, isBillingAddressSame: false },
-    { ...validRequest, notificationIntent: { notifyIcbc: false, notifyMsp: false } },
     { ...validRequest, requestedDeliveries: ['ICBC'] },
   ])('rejects invalid/client-controlled fields without reflecting private values', async (body) => {
     const response = await submit(body).expect(400)

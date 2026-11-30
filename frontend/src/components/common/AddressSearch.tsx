@@ -58,6 +58,22 @@ const AddressSearch: FC<Props> = ({
       <TextField
         autoComplete="off"
         description={description}
+        iconRight={
+          <svg
+            aria-hidden="true"
+            className="address-search-icon"
+            fill="none"
+            focusable="false"
+            stroke="currentColor"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth="2"
+            viewBox="0 0 24 24"
+          >
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.5-3.5" />
+          </svg>
+        }
         label={label}
         onChange={setQuery}
         type="search"
