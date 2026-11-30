@@ -85,6 +85,13 @@ SELECT
       )
   )
   AND NOT EXISTS (SELECT FROM pg_largeobject_metadata)
+  -- Replication state is database-wide and may have no schema dependency.
+  -- A FOR ALL TABLES publication would automatically include restored tables.
+  AND NOT EXISTS (SELECT FROM pg_publication)
+  AND NOT EXISTS (
+    SELECT FROM pg_subscription
+    WHERE subdbid = (SELECT oid FROM pg_database WHERE datname = current_database())
+  )
   AS target_ready \gset
 
 \if :target_ready

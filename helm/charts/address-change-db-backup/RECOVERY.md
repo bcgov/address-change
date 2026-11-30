@@ -12,6 +12,9 @@ grants. It uses the roles established by the bootstrap chart.
 `existing-empty` is not an overwrite mode. It rejects user objects (including
 empty tables, views, sequences, and functions), unexpected schemas, large
 objects, a different database/schema owner, or other connections to the target.
+It also rejects existing publications and subscriptions in the target database,
+including publications that would automatically include newly restored tables.
+Replication state is left intact for investigation, not silently removed.
 It permits bootstrap's default grants and a narrow, postgres-owned Spilo 4.1-p2
 platform baseline: reviewed user-management/metric-helper functions and views,
 and members of `pg_stat_statements`, `pg_stat_kcache`, and `set_user` in `public`.

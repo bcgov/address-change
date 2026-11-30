@@ -75,6 +75,27 @@ reset_target
 sql address_change 'SELECT lo_create(0)'
 reject 'large object in target database'
 test "$(value address_change 'SELECT count(*) FROM pg_largeobject_metadata')" = 1
+for publication in \
+  'CREATE PUBLICATION leftover FOR ALL TABLES' \
+  'CREATE PUBLICATION leftover' \
+  'CREATE PUBLICATION leftover FOR TABLES IN SCHEMA address_change'; do
+  reset_target
+  sql address_change "$publication"
+  reject "$publication"
+  test "$(value address_change "SELECT count(*) FROM pg_publication WHERE pubname='leftover'")" = 1
+  test "$(value address_change "SELECT count(*) FROM pg_tables WHERE schemaname='address_change'")" = 0
+done
+reset_target
+sql address_change "CREATE SUBSCRIPTION leftover CONNECTION 'host=127.0.0.1 port=1 dbname=fixture user=postgres' PUBLICATION source WITH (connect=false, enabled=false, create_slot=false, slot_name=NONE)"
+reject 'existing disconnected subscription'
+test "$(value address_change "SELECT count(*) FROM pg_subscription WHERE subname='leftover' AND subdbid=(SELECT oid FROM pg_database WHERE datname=current_database())")" = 1
+sql address_change 'DROP SUBSCRIPTION leftover'
+# A subscription in an unrelated database must not block the target.
+sql fixture_source "CREATE SUBSCRIPTION unrelated CONNECTION 'host=127.0.0.1 port=1 dbname=fixture user=postgres' PUBLICATION source WITH (connect=false, enabled=false, create_slot=false, slot_name=NONE)"
+restore || { cat /tmp/result.log; exit 1; }
+test "$(value address_change 'SELECT id FROM address_change.fixture_record')" = 42
+sql fixture_source 'DROP SUBSCRIPTION unrelated'
+echo 'Replication state rejected without restoring data; another database subscription did not block recovery'
 reset_target
 psql -X -d address_change -c 'SELECT pg_sleep(30)' >/tmp/connection.log 2>&1 &
 writer=$!
