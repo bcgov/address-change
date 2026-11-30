@@ -311,14 +311,26 @@ export class AddressChangeService {
              old_postal_code, old_country, new_address_line_one, new_address_line_two, new_city,
              new_province, new_postal_code, new_country, is_mailing_address_same,
              mailing_address_line_one, mailing_address_line_two, mailing_city, mailing_province,
-             mailing_postal_code, mailing_country, created_by, updated_by)
+             mailing_postal_code, mailing_country, created_by, updated_by,
+             new_unit_number, new_street_number, new_street_name, new_street_type,
+             new_street_direction, mailing_unit_number, mailing_street_number,
+             mailing_street_name, mailing_street_type, mailing_street_direction,
+             old_unit_number, old_street_number, old_street_name, old_street_type,
+             old_street_direction)
           VALUES (${requestId}::uuid, ${old.addressLineOne}, ${old.addressLineTwo ?? null},
                   ${old.locality}, ${old.region}, ${old.postalCode}, ${old.country},
                   ${next.addressLineOne}, ${next.addressLineTwo ?? null}, ${next.locality},
                   ${next.region}, ${next.postalCode}, ${next.country}, ${body.isBillingAddressSame},
                   ${mailing?.addressLineOne ?? null}, ${mailing?.addressLineTwo ?? null},
                   ${mailing?.locality ?? null}, ${mailing?.region ?? null},
-                  ${mailing?.postalCode ?? null}, ${mailing?.country ?? null}, ${ownerSub}, ${ownerSub})`
+                  ${mailing?.postalCode ?? null}, ${mailing?.country ?? null}, ${ownerSub}, ${ownerSub},
+                  ${next.unitNumber ?? null}, ${next.streetNumber ?? null}, ${next.streetName ?? null},
+                  ${next.streetType ?? null}, ${next.streetDirection ?? null},
+                  ${mailing?.unitNumber ?? null}, ${mailing?.streetNumber ?? null},
+                  ${mailing?.streetName ?? null}, ${mailing?.streetType ?? null},
+                  ${mailing?.streetDirection ?? null},
+                  ${old.unitNumber ?? null}, ${old.streetNumber ?? null}, ${old.streetName ?? null},
+                  ${old.streetType ?? null}, ${old.streetDirection ?? null})`
         for (const partner of partners) {
           await tx.$executeRaw`
             INSERT INTO address_change.processing_operation

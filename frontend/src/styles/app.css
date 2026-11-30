@@ -111,10 +111,88 @@ fieldset.app-card {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+.field-grid--three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: var(--layout-margin-medium);
+}
+
 @media (max-width: 40rem) {
-  .field-grid--two {
+  .field-grid--two,
+  .field-grid--three {
     grid-template-columns: 1fr;
   }
+}
+
+.address-page > .field-grid--two {
+  margin-top: var(--layout-margin-medium);
+}
+
+.address-page .address-search {
+  margin-top: var(--layout-margin-medium);
+}
+
+.address-page .address-search,
+.address-page .address-search .bcds-react-aria-TextField,
+.address-page .address-search input {
+  width: 100%;
+  max-width: none;
+  box-sizing: border-box;
+}
+
+.address-search-icon {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  color: #176fd3;
+}
+
+.address-page .address-search input[type='search']::-webkit-search-cancel-button {
+  display: none;
+}
+
+.address-page .address-search label {
+  display: block;
+  margin-bottom: var(--layout-margin-small);
+  color: var(--typography-color-secondary);
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+.address-divider {
+  width: 100%;
+  margin: var(--layout-margin-large) 0;
+  border: 0;
+  border-top: 1px solid var(--surface-color-border-default);
+}
+
+.address-details-heading {
+  margin: 0 0 var(--layout-margin-small);
+}
+
+.why-asking {
+  margin: var(--layout-margin-large) 0;
+}
+
+.why-asking h4 {
+  margin: 0 0 var(--layout-margin-small);
+  font-size: var(--typography-font-size-body);
+  font-weight: 700;
+}
+
+.radio-card-group .bcds-react-aria-RadioGroup {
+  gap: var(--layout-margin-medium);
+}
+
+.radio-card-group .bcds-react-aria-Radio {
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--layout-padding-medium);
+  border: 1px solid var(--surface-color-border-default);
+  border-radius: var(--layout-border-radius-medium);
+}
+
+.radio-card-group .bcds-react-aria-Radio[data-selected] {
+  border-color: var(--theme-primary-blue);
 }
 
 .address-locality-row {
@@ -504,16 +582,20 @@ fieldset.app-card {
 }
 
 .address-search-status {
-  min-height: 1.5rem;
-  margin-top: var(--layout-margin-xsmall);
   font: var(--typography-regular-small-body);
 }
 
+.address-search-status:not(:empty) {
+  min-height: 1.5rem;
+  margin-top: var(--layout-margin-xsmall);
+}
+
 .address-search-results {
-  margin: var(--layout-margin-xsmall) 0 0;
+  margin: 0;
   padding: 0;
   border: 1px solid var(--surface-color-border-default);
-  border-radius: 4px;
+  border-top: 0;
+  border-radius: 0;
   background: var(--surface-color-background-white);
   list-style: none;
 }
@@ -534,7 +616,7 @@ fieldset.app-card {
 
 .address-search-results button:hover,
 .address-search-results button:focus-visible {
-  background: var(--surface-color-background-light-gray);
+  background: #e0f1ff;
 }
 
 /* Vertically centre the design system alert banner icons with its text. */
@@ -567,12 +649,6 @@ fieldset.app-card {
 }
 
 /* Step flow */
-.step-indicator-summary {
-  margin: 0 0 var(--layout-margin-small);
-  color: var(--typography-color-secondary, #474543);
-  font: var(--typography-regular-small-body);
-}
-
 .step-indicator {
   display: flex;
   margin: 0 0 var(--layout-margin-xlarge, 2rem);

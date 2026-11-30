@@ -21,6 +21,36 @@ export const formatAddress = (address: AddressLike | null | undefined): string =
         .join(', ')
     : ''
 
+type StructuredAddress = {
+  unit?: string
+  streetNumber?: string
+  streetName?: string
+  streetType?: string
+  streetDirection?: string
+  locality?: string
+  region?: string
+  postalCode?: string
+  country?: string
+}
+
+/** Converts the structured form address into the address-line shape used by the API and display. */
+export const toAddressLike = (address: StructuredAddress): AddressLike => ({
+  addressLineOne: [
+    address.streetNumber,
+    address.streetName,
+    address.streetType,
+    address.streetDirection,
+  ]
+    .map((part) => part?.trim())
+    .filter(Boolean)
+    .join(' '),
+  addressLineTwo: address.unit?.trim() ? `Unit ${address.unit.trim()}` : undefined,
+  locality: address.locality,
+  region: address.region,
+  postalCode: address.postalCode,
+  country: address.country,
+})
+
 export const PARTNER_NAMES: Record<string, string> = {
   BCSC: 'BC Services Card (BCSC)',
   ICBC: 'BC Drivers License (ICBC)',

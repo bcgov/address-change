@@ -19,6 +19,17 @@ const addressSchema = z
   })
   .strict()
 
+const optionalPart = z.string().max(100).nullable().optional()
+
+/** New and mailing addresses also carry the street parts collected by the address form. */
+const structuredAddressSchema = addressSchema.extend({
+  unitNumber: optionalPart,
+  streetNumber: optionalPart,
+  streetName: optionalPart,
+  streetType: optionalPart,
+  streetDirection: optionalPart,
+})
+
 const personSchema = z
   .object({
     firstName: nonBlankString,
@@ -46,9 +57,9 @@ export const addressChangeRequestSchema = z
     effectiveDate: z.string().date(),
     isBillingAddressSame: z.boolean(),
     person: personSchema,
-    oldAddress: addressSchema,
-    newAddress: addressSchema,
-    mailingAddress: addressSchema.optional(),
+    oldAddress: structuredAddressSchema,
+    newAddress: structuredAddressSchema,
+    mailingAddress: structuredAddressSchema.optional(),
     notificationIntent: z
       .object({
         notifyIcbc: z.boolean(),

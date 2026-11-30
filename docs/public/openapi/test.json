@@ -308,6 +308,31 @@
                       },
                       "postalCode": {
                         "type": "string"
+                      },
+                      "unitNumber": {
+                        "type": "string",
+                        "maxLength": 100,
+                        "nullable": true
+                      },
+                      "streetNumber": {
+                        "type": "string",
+                        "maxLength": 100,
+                        "nullable": true
+                      },
+                      "streetName": {
+                        "type": "string",
+                        "maxLength": 100,
+                        "nullable": true
+                      },
+                      "streetType": {
+                        "type": "string",
+                        "maxLength": 100,
+                        "nullable": true
+                      },
+                      "streetDirection": {
+                        "type": "string",
+                        "maxLength": 100,
+                        "nullable": true
                       }
                     },
                     "required": [
@@ -340,6 +365,31 @@
                       },
                       "postalCode": {
                         "type": "string"
+                      },
+                      "unitNumber": {
+                        "type": "string",
+                        "maxLength": 100,
+                        "nullable": true
+                      },
+                      "streetNumber": {
+                        "type": "string",
+                        "maxLength": 100,
+                        "nullable": true
+                      },
+                      "streetName": {
+                        "type": "string",
+                        "maxLength": 100,
+                        "nullable": true
+                      },
+                      "streetType": {
+                        "type": "string",
+                        "maxLength": 100,
+                        "nullable": true
+                      },
+                      "streetDirection": {
+                        "type": "string",
+                        "maxLength": 100,
+                        "nullable": true
                       }
                     },
                     "required": [
@@ -372,6 +422,31 @@
                       },
                       "postalCode": {
                         "type": "string"
+                      },
+                      "unitNumber": {
+                        "type": "string",
+                        "maxLength": 100,
+                        "nullable": true
+                      },
+                      "streetNumber": {
+                        "type": "string",
+                        "maxLength": 100,
+                        "nullable": true
+                      },
+                      "streetName": {
+                        "type": "string",
+                        "maxLength": 100,
+                        "nullable": true
+                      },
+                      "streetType": {
+                        "type": "string",
+                        "maxLength": 100,
+                        "nullable": true
+                      },
+                      "streetDirection": {
+                        "type": "string",
+                        "maxLength": 100,
+                        "nullable": true
                       }
                     },
                     "required": [

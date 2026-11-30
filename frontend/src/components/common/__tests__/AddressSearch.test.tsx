@@ -8,6 +8,11 @@ vi.mock('@/service/geocoder', () => ({ searchAddresses: vi.fn() }))
 const suggestion = {
   label: '123 Main St, Victoria, BC',
   addressLineOne: '123 Main St',
+  unit: '',
+  streetNumber: '123',
+  streetName: 'Main',
+  streetType: 'St',
+  streetDirection: '',
   locality: 'Victoria',
   region: 'BC',
   country: 'CA',

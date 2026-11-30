@@ -11,13 +11,18 @@ const filled = () => ({
   collectionNoticeAcknowledged: true,
   dateOfBirth: '1990-01-02',
   residentialAddress: {
-    addressLineOne: '1 Main St',
-    addressLineTwo: '',
+    unit: '',
+    streetNumber: '1',
+    streetName: 'Main',
+    streetType: 'St',
+    streetDirection: '',
     locality: 'Victoria',
     region: 'BC',
     postalCode: 'V8V 1A1',
     country: 'Canada',
   },
+  mailingSameAsResidential: true,
+  notifyIcbc: true,
   icbc: { driversLicenseNumber: '1234567', heightCm: '175', weightKg: '70', securityKeyword: 'k' },
 })
 
@@ -64,6 +69,14 @@ describe('addressChangeFormSchema', () => {
     expect(result.error?.issues.some((i) => i.path[0] === 'mailingAddress')).toBe(true)
   })
 
+  test('requires an answer to the mailing address question', () => {
+    const result = addressChangeFormSchema.safeParse({
+      ...filled(),
+      mailingSameAsResidential: null,
+    })
+    expect(result.error?.issues.map((i) => i.path[0])).toEqual(['mailingSameAsResidential'])
+  })
+
   test('requires ICBC details only when ICBC is selected', () => {
     const empty = { driversLicenseNumber: '', heightCm: '', weightKg: '', securityKeyword: '' }
     const withIcbc = addressChangeFormSchema.safeParse({ ...filled(), icbc: empty })
@@ -88,20 +101,20 @@ describe('withValidFieldsOnly', () => {
       ...filled(),
       residentialAddress: { ...filled().residentialAddress, postalCode: 'bad' },
     }
-    const saved = withValidFieldsOnly(values, stepFields(true)[2])
-    expect(saved.residentialAddress.addressLineOne).toBe('1 Main St')
+    const saved = withValidFieldsOnly(values, stepFields(true)[3])
+    expect(saved.residentialAddress.streetName).toBe('Main')
     expect(saved.residentialAddress.locality).toBe('Victoria')
     expect(saved.residentialAddress.postalCode).toBe('')
   })
 
   test('returns a fully valid form unchanged', () => {
     const values = filled()
-    expect(withValidFieldsOnly(values, stepFields(true)[2])).toEqual(values)
+    expect(withValidFieldsOnly(values, stepFields(true)[3])).toEqual(values)
   })
 
   test('ignores invalid fields outside the current step and does not mutate the input', () => {
     const values = { ...filled(), icbc: { ...filled().icbc, heightCm: '' } }
-    const saved = withValidFieldsOnly(values, stepFields(true)[2])
+    const saved = withValidFieldsOnly(values, stepFields(true)[3])
     expect(saved.icbc.driversLicenseNumber).toBe('1234567')
     expect(values.icbc.heightCm).toBe('')
   })
@@ -124,7 +137,7 @@ describe('withValidFieldsOnly', () => {
         securityKeyword: 'k',
       },
     } as unknown as ReturnType<typeof filled>
-    const saved = withValidFieldsOnly(values, stepFields(true)[3])
+    const saved = withValidFieldsOnly(values, stepFields(true)[5])
     expect(saved.icbc.weightKg).toBe('70')
     expect(saved.icbc.driversLicenseNumber).toBe('')
   })
@@ -136,7 +149,7 @@ describe('withValidFieldsOnly', () => {
       residentialAddress: { ...base.residentialAddress, region: 'AB' },
       icbc: { ...base.icbc, driversLicenseNumber: 'bad' },
     }
-    const saved = withValidFieldsOnly(values, stepFields(true)[3])
+    const saved = withValidFieldsOnly(values, stepFields(true)[5])
     expect(saved.icbc.driversLicenseNumber).toBe('')
     expect(saved.icbc.heightCm).toBe('175')
   })
@@ -158,7 +171,35 @@ describe('toAddressChangeRequest', () => {
     expect(body.idempotencyKey).toBe('key-1')
     expect(body.isBillingAddressSame).toBe(true)
     expect(body.mailingAddress).toBeUndefined()
+    expect(body.newAddress.addressLineOne).toBe('1 Main St')
     expect(body.newAddress.addressLineTwo).toBeUndefined()
+  })
+
+  test('sends the street parts of the new and mailing addresses as separate fields', () => {
+    const detailed = {
+      ...filled().residentialAddress,
+      unit: ' 202 ',
+      streetDirection: 'N',
+    }
+    const body = toAddressChangeRequest(
+      {
+        ...filled(),
+        residentialAddress: detailed,
+        mailingSameAsResidential: false,
+        mailingAddress: detailed,
+      },
+      user,
+      'k',
+    )
+    const parts = {
+      unitNumber: '202',
+      streetNumber: '1',
+      streetName: 'Main',
+      streetType: 'St',
+      streetDirection: 'N',
+    }
+    expect(body.newAddress).toMatchObject({ ...parts, addressLineOne: '1 Main St N' })
+    expect(body.mailingAddress).toMatchObject(parts)
   })
 
   test('always disables MSP and sends ICBC details only when ICBC is selected', () => {
