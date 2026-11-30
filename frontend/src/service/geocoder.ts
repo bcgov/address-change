@@ -4,6 +4,11 @@ const MAX_RESULTS = 8
 export type AddressSuggestion = {
   label: string
   addressLineOne: string
+  unit: string
+  streetNumber: string
+  streetName: string
+  streetType: string
+  streetDirection: string
   locality: string
   region: string
   country: string
@@ -15,10 +20,19 @@ type GeocoderFeature = {
     streetAddress?: string
     localityName?: string
     provinceCode?: string
+    unitNumber?: string | number
+    unitNumberSuffix?: string
+    civicNumber?: string | number
+    civicNumberSuffix?: string
+    streetName?: string
+    streetType?: string
+    streetDirection?: string
   }
 }
 
-const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '')
+/** The geocoder returns numbers (e.g. civicNumber) as JSON numbers, so accept both. */
+const text = (value: unknown): string =>
+  typeof value === 'string' ? value.trim() : typeof value === 'number' ? String(value) : ''
 
 export function toSuggestion(feature: GeocoderFeature): AddressSuggestion | null {
   const props = feature.properties
@@ -26,9 +40,16 @@ export function toSuggestion(feature: GeocoderFeature): AddressSuggestion | null
   if (!props || !addressLineOne) return null
   const locality = text(props.localityName)
   const region = text(props.provinceCode) || 'BC'
+  const streetName = text(props.streetName)
   return {
     label: text(props.fullAddress) || [addressLineOne, locality, region].filter(Boolean).join(', '),
     addressLineOne,
+    unit: text(props.unitNumber) && text(props.unitNumber) + text(props.unitNumberSuffix),
+    streetNumber:
+      text(props.civicNumber) && text(props.civicNumber) + text(props.civicNumberSuffix),
+    streetName: streetName || addressLineOne,
+    streetType: streetName ? text(props.streetType) : '',
+    streetDirection: streetName ? text(props.streetDirection) : '',
     locality,
     region,
     country: 'Canada',

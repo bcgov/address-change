@@ -10,15 +10,41 @@ describe('toSuggestion', () => {
           streetAddress: '1234 Douglas Terr',
           localityName: 'Port Coquitlam',
           provinceCode: 'BC',
+          unitNumber: 5,
+          unitNumberSuffix: 'B',
+          civicNumber: 1234,
+          civicNumberSuffix: 'A',
+          streetName: 'Douglas',
+          streetType: 'Terr',
+          streetDirection: 'N',
         },
       }),
     ).toEqual({
       label: '1234 Douglas Terr, Port Coquitlam, BC',
       addressLineOne: '1234 Douglas Terr',
+      unit: '5B',
+      streetNumber: '1234A',
+      streetName: 'Douglas',
+      streetType: 'Terr',
+      streetDirection: 'N',
       locality: 'Port Coquitlam',
       region: 'BC',
       country: 'Canada',
     })
+  })
+
+  test('keeps the street parts when the match has no civic number', () => {
+    expect(
+      toSuggestion({
+        properties: {
+          streetAddress: 'Douglas St',
+          localityName: 'Victoria',
+          civicNumber: '',
+          streetName: 'Douglas',
+          streetType: 'St',
+        },
+      }),
+    ).toMatchObject({ streetNumber: '', streetName: 'Douglas', streetType: 'St', unit: '' })
   })
 
   test('skips features without a street address', () => {

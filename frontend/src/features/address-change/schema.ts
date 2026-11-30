@@ -1,12 +1,16 @@
 import { z } from 'zod'
 import type { TokenAddress, UserSummary } from '@/auth/claims'
 import { isValidPostalCode } from '@/utils/postal-code'
+import { toAddressLike } from './format'
 
 const required = (message: string) => z.string().trim().min(1, message)
 
 const addressSchema = z.object({
-  addressLineOne: required('Enter address line 1'),
-  addressLineTwo: z.string().trim().optional(),
+  unit: z.string().trim().optional(),
+  streetNumber: required('Enter a street number'),
+  streetName: required('Enter a street name'),
+  streetType: required('Select a street type'),
+  streetDirection: z.string().trim().optional(),
   locality: required('Enter a city'),
   region: z.literal('BC', {
     errorMap: () => ({ message: 'Your new address must be in British Columbia' }),
@@ -23,13 +27,20 @@ const inRange = (value: string, min: number, max: number) => {
 }
 
 const conditionalIssues = (values: {
-  mailingSameAsResidential: boolean
+  mailingSameAsResidential: boolean | null
   mailingAddress: unknown
   notifyIcbc: boolean
   icbc: unknown
 }): z.IssueData[] => {
   const issues: z.IssueData[] = []
-  if (!values.mailingSameAsResidential) {
+  if (values.mailingSameAsResidential === null) {
+    issues.push({
+      code: 'custom',
+      message: 'Select whether your mailing address is different',
+      path: ['mailingSameAsResidential'],
+    })
+  }
+  if (values.mailingSameAsResidential === false) {
     const result = addressSchema.safeParse(values.mailingAddress)
     if (!result.success) {
       for (const issue of result.error.issues) {
@@ -67,10 +78,13 @@ export const addressChangeFormSchema = z
     dateOfBirth: z.string().date('Enter a valid date of birth'),
     effectiveDate: z.string().date('Enter a valid effective date'),
     residentialAddress: addressSchema,
-    mailingSameAsResidential: z.boolean(),
+    mailingSameAsResidential: z.boolean().nullable(),
     mailingAddress: z.object({
-      addressLineOne: z.string(),
-      addressLineTwo: z.string().optional(),
+      unit: z.string().optional(),
+      streetNumber: z.string(),
+      streetName: z.string(),
+      streetType: z.string(),
+      streetDirection: z.string().optional(),
       locality: z.string(),
       region: z.string(),
       postalCode: z.string(),
@@ -104,8 +118,11 @@ function allIssues(values: AddressChangeFormValues): z.ZodIssue[] {
 }
 
 export const emptyAddress = {
-  addressLineOne: '',
-  addressLineTwo: '',
+  unit: '',
+  streetNumber: '',
+  streetName: '',
+  streetType: '',
+  streetDirection: '',
   locality: '',
   region: 'BC',
   postalCode: '',
@@ -117,7 +134,7 @@ export const defaultFormValues = (): AddressChangeFormValues => ({
   dateOfBirth: '',
   effectiveDate: new Date().toISOString().slice(0, 10),
   residentialAddress: { ...emptyAddress },
-  mailingSameAsResidential: true,
+  mailingSameAsResidential: null,
   mailingAddress: { ...emptyAddress },
   notifyBcsc: true,
   notifyIcbc: true,
@@ -127,10 +144,15 @@ export const defaultFormValues = (): AddressChangeFormValues => ({
 /** Overlays saved draft values on the defaults so older drafts still yield a complete form. */
 export function mergeDraftValues(saved: Record<string, unknown>): AddressChangeFormValues {
   const defaults = defaultFormValues()
-  const section = <K extends 'residentialAddress' | 'mailingAddress' | 'icbc'>(key: K) => ({
-    ...defaults[key],
-    ...((saved[key] as object | undefined) ?? {}),
-  })
+  const section = <K extends 'residentialAddress' | 'mailingAddress' | 'icbc'>(key: K) => {
+    const savedSection = (saved[key] as Record<string, unknown> | undefined) ?? {}
+    // Drafts saved before the address was split into parts only have addressLineOne/Two.
+    const legacy =
+      key !== 'icbc' && typeof savedSection.addressLineOne === 'string' && !savedSection.streetName
+        ? { streetName: savedSection.addressLineOne, unit: savedSection.addressLineTwo ?? '' }
+        : {}
+    return { ...defaults[key], ...legacy, ...savedSection }
+  }
   return {
     ...defaults,
     ...(saved as Partial<AddressChangeFormValues>),
@@ -143,11 +165,19 @@ export function mergeDraftValues(saved: Record<string, unknown>): AddressChangeF
 
 export type StepFields = readonly (keyof AddressChangeFormValues)[]
 
+/** Fields validated on each page of the mailing address step (the question, then the address). */
+export const mailingPageFields: readonly StepFields[] = [
+  ['mailingSameAsResidential'],
+  ['mailingAddress'],
+]
+
 /** Form fields validated when leaving each step. */
 export const stepFields = (hasBirthdate: boolean): readonly StepFields[] => [
   ['collectionNoticeAcknowledged'],
   hasBirthdate ? [] : ['dateOfBirth'],
-  ['effectiveDate', 'residentialAddress', 'mailingSameAsResidential', 'mailingAddress'],
+  ['effectiveDate'],
+  ['residentialAddress'],
+  ['mailingSameAsResidential', 'mailingAddress'],
   ['notifyIcbc', 'icbc'],
   [],
 ]
@@ -192,6 +222,9 @@ const toApiAddress = (address: Partial<TokenAddress>) => ({
   postalCode: address.postalCode ?? '',
 })
 
+const formAddressToApi = (address: AddressChangeFormValues['residentialAddress']) =>
+  toApiAddress(toAddressLike(address))
+
 /** Maps form state to the POST /api/v1/address-change body. MSP is not offered yet, so it is never notified. */
 export function toAddressChangeRequest(
   values: AddressChangeFormValues,
@@ -209,7 +242,7 @@ export function toAddressChangeRequest(
   return {
     idempotencyKey,
     effectiveDate: values.effectiveDate,
-    isBillingAddressSame: values.mailingSameAsResidential,
+    isBillingAddressSame: values.mailingSameAsResidential !== false,
     person: {
       firstName: user.firstName,
       lastName: user.lastName,
@@ -218,10 +251,11 @@ export function toAddressChangeRequest(
       ...icbc,
     },
     oldAddress: toApiAddress(user.currentAddress ?? {}),
-    newAddress: toApiAddress(values.residentialAddress),
-    mailingAddress: values.mailingSameAsResidential
-      ? undefined
-      : toApiAddress(values.mailingAddress),
+    newAddress: formAddressToApi(values.residentialAddress),
+    mailingAddress:
+      values.mailingSameAsResidential === false
+        ? formAddressToApi(values.mailingAddress)
+        : undefined,
     notificationIntent: {
       notifyBcsc: values.notifyBcsc,
       notifyIcbc: values.notifyIcbc,

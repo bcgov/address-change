@@ -1,5 +1,5 @@
 import { vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AuthContext, type AuthContextValue } from '@/auth/auth-context'
 import AddressChangeForm from '../AddressChangeForm'
@@ -62,8 +62,14 @@ describe('AddressChangeForm step flow', () => {
   test('completed steps in the progress bar navigate back', async () => {
     renderForm({ initialDraft: { idempotencyKey: 'k', step: 2, values: {} } })
     expect(screen.queryByRole('button', { name: /Partner details/ })).not.toBeInTheDocument()
-    await click('Collection notice')
-    expect(await screen.findByRole('region', { name: 'Collection notice' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Collection notice' })).not.toBeInTheDocument()
+    await click('Review your information')
+    expect(await screen.findByText('Jane Doe')).toBeInTheDocument()
+  })
+
+  test('hides the progress bar on the collection notice', () => {
+    renderForm()
+    expect(screen.queryByRole('navigation', { name: 'Progress' })).not.toBeInTheDocument()
   })
 
   test('shows the review step with name, birthdate, email and address and saves a draft', async () => {
@@ -86,7 +92,10 @@ describe('AddressChangeForm step flow', () => {
   })
 
   test('disables continue on the address step until required fields are filled', async () => {
-    renderForm({ initialDraft: { idempotencyKey: 'k', step: 2, values: {} } })
+    renderForm({ initialDraft: { idempotencyKey: 'k', step: 3, values: {} } })
+    expect(
+      await screen.findByRole('heading', { name: 'Enter your new residential address' }),
+    ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled()
     expect(screen.queryByText('Partner details', { selector: 'h3' })).not.toBeInTheDocument()
   })
@@ -95,44 +104,80 @@ describe('AddressChangeForm step flow', () => {
     renderForm({
       initialDraft: {
         idempotencyKey: 'k',
-        step: 2,
+        step: 3,
         values: {
           residentialAddress: {
-            addressLineOne: '1 Main St',
+            streetNumber: '1',
+            streetName: 'Main',
+            streetType: 'St',
             locality: 'Victoria',
             postalCode: 'V8V 1A1',
           },
+          mailingAddress: { streetType: 'Rd' },
         },
       },
     })
-    const next = screen.getByRole('button', { name: 'Continue' })
+    const next = await screen.findByRole('button', { name: 'Continue' })
+    await waitFor(() => expect(next).toBeEnabled())
+    await click('Continue')
+
+    expect(
+      await screen.findByRole('heading', { name: 'Do you have a different mailing address?' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('radio', { name: /No, my mailing address is the same/ }),
+    ).not.toBeChecked()
+    expect(
+      screen.getByRole('radio', { name: /Yes, use a different mailing address/ }),
+    ).not.toBeChecked()
+    expect(next).toBeDisabled()
+
+    await userEvent.click(screen.getByRole('radio', { name: /Yes, use a different/ }))
+    await waitFor(() => expect(next).toBeEnabled())
+    await click('Continue')
+
+    expect(await screen.findByText('Enter your mailing address')).toBeInTheDocument()
+    expect(
+      screen.getByRole('searchbox', { name: 'Search for a BC mailing address' }),
+    ).toBeInTheDocument()
+    expect(next).toBeDisabled()
+    await userEvent.type(screen.getByLabelText(/Street number/), '2')
+    await userEvent.type(screen.getByLabelText(/Street name/), 'Side')
+    await userEvent.type(screen.getByLabelText(/City/), 'Sooke')
+    await userEvent.type(screen.getByLabelText(/Postal code/), 'V9Z 0A1')
     await waitFor(() => expect(next).toBeEnabled())
 
-    await userEvent.click(screen.getByLabelText(/mailing address is the same/))
-    await waitFor(() => expect(next).toBeDisabled())
-
-    const mailing = within(screen.getByRole('group', { name: 'New mailing address' }))
-    await userEvent.type(mailing.getByLabelText(/Address line 1/), '2 Side St')
-    await userEvent.type(mailing.getByLabelText(/City/), 'Sooke')
-    await userEvent.type(mailing.getByLabelText(/Postal code/), 'V9Z 0A1')
-    await waitFor(() => expect(next).toBeEnabled())
+    await click('Back')
+    expect(
+      await screen.findByRole('heading', { name: 'Do you have a different mailing address?' }),
+    ).toBeInTheDocument()
   })
 
   test('walks through every step, then submits and shows the request id', async () => {
     vi.mocked(submitAddressChange).mockResolvedValue({ requestId: 'req-1' })
     const onSubmitted = vi.fn()
-    renderForm({ onSubmitted })
+    renderForm({
+      onSubmitted,
+      initialDraft: {
+        idempotencyKey: 'k',
+        step: 3,
+        values: {
+          collectionNoticeAcknowledged: true,
+          residentialAddress: { streetType: 'St' },
+        },
+      },
+    })
 
-    await userEvent.click(screen.getByLabelText(/acknowledge the collection notice/))
-    await click('Continue')
-    await click('Continue')
-
-    await userEvent.type(await screen.findByLabelText(/Address line 1/), '1 Main St')
+    await userEvent.type(await screen.findByLabelText(/Street number/), '1')
+    await userEvent.type(screen.getByLabelText(/Street name/), 'Main')
     await userEvent.type(screen.getByLabelText(/City/), 'Victoria')
     await userEvent.type(screen.getByLabelText(/Postal code/), 'V8V 1A1')
     const province = screen.getAllByLabelText(/Province/)[0]
     expect(province).toBeDisabled()
     expect(province).toHaveValue('British Columbia')
+    await click('Continue')
+
+    await userEvent.click(await screen.findByRole('radio', { name: /No, my mailing address/ }))
     await click('Continue')
 
     expect(await screen.findByRole('radio', { name: 'Yes' })).toBeChecked()
@@ -166,7 +211,7 @@ describe('AddressChangeForm step flow', () => {
   })
 
   test('security keyword is masked until shown', async () => {
-    renderForm({ initialDraft: { idempotencyKey: 'k', step: 3, values: {} } })
+    renderForm({ initialDraft: { idempotencyKey: 'k', step: 5, values: {} } })
     const keyword = await screen.findByLabelText(/Security keyword/)
     expect(keyword).toHaveAttribute('type', 'password')
     await userEvent.click(screen.getByRole('button', { name: 'Show security keyword' }))
@@ -175,7 +220,7 @@ describe('AddressChangeForm step flow', () => {
   })
 
   test('hides ICBC requirements when ICBC is unchecked', async () => {
-    renderForm({ initialDraft: { idempotencyKey: 'k', step: 3, values: {} } })
+    renderForm({ initialDraft: { idempotencyKey: 'k', step: 5, values: {} } })
     expect(await screen.findByLabelText(/Security keyword/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('radio', { name: 'No' }))
     await waitFor(() => expect(screen.queryByLabelText(/Security keyword/)).not.toBeInTheDocument())
@@ -196,31 +241,36 @@ describe('AddressChangeForm step flow', () => {
       onDraftCreated,
       initialDraft: {
         idempotencyKey: 'k',
-        step: 2,
+        step: 3,
         values: {
           collectionNoticeAcknowledged: true,
           residentialAddress: {
-            addressLineOne: '1 Main St',
+            streetNumber: '1',
+            streetName: 'Main',
+            streetType: 'St',
             locality: 'Victoria',
             postalCode: 'bad',
           },
         },
       },
     })
+    await screen.findByRole('heading', { name: 'Enter your new residential address' })
     const saveButton = screen.getByRole('button', { name: 'Save draft' })
     expect(saveButton).toBeDisabled()
-    await userEvent.type(screen.getByLabelText(/Address line 1/), ' B')
+    await userEvent.type(screen.getByLabelText(/Street name/), ' B')
     await waitFor(() => expect(saveButton).toBeEnabled())
     await userEvent.click(saveButton)
 
     expect(await screen.findByText(/Last saved at/)).toBeInTheDocument()
     expect(saveButton).toBeDisabled()
-    expect(screen.getByText('New residential address')).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: 'Enter your new residential address' }),
+    ).toBeInTheDocument()
     expect(onDraftCreated).not.toHaveBeenCalled()
-    const [, payload] = vi.mocked(saveAddressChangeDraft).mock.calls[0]
-    expect(payload.step).toBe(2)
-    expect(payload.values.residentialAddress).toMatchObject({
-      addressLineOne: '1 Main St B',
+    const [, payload] = vi.mocked(saveAddressChangeDraft).mock.calls.at(-1) ?? []
+    expect(payload?.step).toBe(3)
+    expect(payload?.values.residentialAddress).toMatchObject({
+      streetName: 'Main B',
       locality: 'Victoria',
       postalCode: '',
     })
@@ -237,12 +287,11 @@ describe('AddressChangeForm step flow', () => {
   })
 
   test('Save draft shows an error when saving fails', async () => {
+    renderForm({ initialDraft: { idempotencyKey: 'k', step: 3, values: {} } })
+    await userEvent.type(await screen.findByLabelText(/Street name/), 'Main')
     vi.mocked(saveAddressChangeDraft).mockRejectedValue(new Error('down'))
-    renderForm({ initialDraft: { idempotencyKey: 'k', step: 2, values: {} } })
-    await userEvent.type(screen.getByLabelText(/Address line 1/), '1 Main St')
     await click('Save draft')
     expect(await screen.findByText(/could not save/i)).toBeInTheDocument()
-    expect(screen.queryByText(/Last saved/)).not.toBeInTheDocument()
   })
 
   test('shows an error and stays on the step if saving progress fails', async () => {

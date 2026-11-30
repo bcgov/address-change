@@ -11,9 +11,6 @@ type Props = {
 /** Ordered list showing progress through the request steps. */
 const StepIndicator: FC<Props> = ({ steps, current, onSelect, isDisabled }) => (
   <nav aria-label="Progress">
-    <p className="step-indicator-summary">
-      Step {current + 1} of {steps.length}
-    </p>
     <ol className="step-indicator">
       {steps.map((label, index) => {
         const isComplete = index < current

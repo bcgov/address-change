@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import type { FC } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { AlertBanner } from '@bcgov/design-system-react-components'
-import PageHeading from '@/components/common/PageHeading'
 import AddressChangeForm, { type InitialDraft } from './AddressChangeForm'
 import { getAddressChangeDraft } from './api'
 
@@ -46,14 +45,6 @@ const NewRequestPage: FC = () => {
 
   return (
     <section>
-      <PageHeading
-        description={
-          draftId
-            ? 'Pick up where you left off. Your progress is saved at each step.'
-            : 'Tell us your new address. Your progress is saved at each step.'
-        }
-        title="New address change request"
-      />
       {state.status === 'loading' && (
         <p aria-live="polite" role="status">
           Loading your draft…
