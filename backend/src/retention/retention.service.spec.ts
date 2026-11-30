@@ -137,6 +137,6 @@ describe('RetentionService', () => {
       yield await Promise.reject(new Error('listing failed'))
     })
     expect(await service.purgeExpired(now)).toMatchObject({ s3Errors: 1, deletedRequests: 2 })
-    expect(tx.$executeRaw).toHaveBeenCalledTimes(4)
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(5)
   })
 })

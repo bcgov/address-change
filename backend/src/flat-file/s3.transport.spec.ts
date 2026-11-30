@@ -32,6 +32,16 @@ import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand } from '@aws-sd
 import { S3NotConfiguredError, S3Transport } from './s3.transport'
 
 describe('S3Transport', () => {
+  beforeEach(() => {
+    sdk.send.mockReset()
+    sdk.clientConfigs.length = 0
+    vi.stubEnv('FLAT_FILE_S3_BUCKET', 'test-bucket')
+    vi.stubEnv('AWS_REGION', 'test-region')
+    vi.stubEnv('FLAT_FILE_S3_ENDPOINT', 'https://objects.example.test:443/')
+  })
+
+  afterEach(() => vi.unstubAllEnvs())
+
   it('lists every bucket page without a prefix and skips missing timestamps', async () => {
     const date = new Date('2026-01-01')
     sdk.send
@@ -59,15 +69,6 @@ describe('S3Transport', () => {
     sdk.send.mockResolvedValueOnce({ IsTruncated: true })
     await expect(new S3Transport().objects().next()).rejects.toThrow('continuation token')
   })
-  beforeEach(() => {
-    sdk.send.mockReset()
-    sdk.clientConfigs.length = 0
-    vi.stubEnv('FLAT_FILE_S3_BUCKET', 'test-bucket')
-    vi.stubEnv('AWS_REGION', 'test-region')
-    vi.stubEnv('FLAT_FILE_S3_ENDPOINT', 'https://objects.example.test:443/')
-  })
-
-  afterEach(() => vi.unstubAllEnvs())
 
   it('uploads with the address_change prefix and configured endpoint', async () => {
     sdk.send.mockResolvedValue({})

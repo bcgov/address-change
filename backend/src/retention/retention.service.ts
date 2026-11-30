@@ -139,6 +139,41 @@ export class RetentionService {
         FROM address_change.address_change_request r
         WHERE o.request_id = r.request_id AND r.created_at < ${cutoff}
           AND o.delivery_mode = 'FLAT_FILE' AND o.status = 'PENDING' AND o.batch_id IS NULL`
+      await tx.$executeRaw`
+        UPDATE address_change.address_change_request r
+        SET status = CASE
+              WHEN NOT EXISTS (
+                SELECT 1 FROM address_change.processing_operation o
+                WHERE o.request_id = r.request_id
+              ) THEN 'SUBMITTED'
+              WHEN NOT EXISTS (
+                SELECT 1 FROM address_change.processing_operation o
+                WHERE o.request_id = r.request_id AND o.status NOT IN ('SUCCEEDED')
+              ) THEN 'COMPLETED'
+              WHEN NOT EXISTS (
+                SELECT 1 FROM address_change.processing_operation o
+                WHERE o.request_id = r.request_id AND o.status NOT IN ('SUCCEEDED', 'CANCELLED')
+              ) THEN 'CLOSED'
+              WHEN EXISTS (
+                SELECT 1 FROM address_change.processing_operation o
+                WHERE o.request_id = r.request_id AND o.status = 'IN_PROGRESS'
+              ) THEN 'PROCESSING'
+              WHEN EXISTS (
+                SELECT 1 FROM address_change.processing_operation o
+                WHERE o.request_id = r.request_id AND o.status = 'SUCCEEDED'
+              ) THEN 'PARTIALLY_COMPLETED'
+              WHEN EXISTS (
+                SELECT 1 FROM address_change.processing_operation o
+                WHERE o.request_id = r.request_id AND o.status = 'UNKNOWN'
+              ) THEN 'PENDING_CONFIRMATION'
+              WHEN EXISTS (
+                SELECT 1 FROM address_change.processing_operation o
+                WHERE o.request_id = r.request_id AND o.status = 'PENDING'
+              ) THEN 'PENDING_DELIVERY'
+              ELSE 'FAILED'
+            END,
+            updated_at = ${now}, updated_by = ${RETENTION_ACTOR}
+        WHERE r.created_at < ${cutoff}`
       return { deletedRequests, deletedBatches }
     })
 
