@@ -10,6 +10,11 @@ vi.mock('../api', () => ({
   saveAddressChangeDraft: vi.fn(),
 }))
 
+vi.mock('@/service/geocoder', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/geocoder')>()),
+  splitAddress: vi.fn().mockResolvedValue(null),
+}))
+
 const auth: AuthContextValue = {
   isLoading: false,
   isAuthenticated: true,
