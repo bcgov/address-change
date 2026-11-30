@@ -29,10 +29,17 @@ const inRange = (value: string, min: number, max: number) => {
 const conditionalIssues = (values: {
   mailingSameAsResidential: boolean | null
   mailingAddress: unknown
-  notifyIcbc: boolean
+  notifyIcbc: boolean | null
   icbc: unknown
 }): z.IssueData[] => {
   const issues: z.IssueData[] = []
+  if (values.notifyIcbc === null) {
+    issues.push({
+      code: 'custom',
+      message: 'Select whether you have a valid BC Driver’s License',
+      path: ['notifyIcbc'],
+    })
+  }
   if (values.mailingSameAsResidential === null) {
     issues.push({
       code: 'custom',
@@ -91,7 +98,7 @@ export const addressChangeFormSchema = z
       country: z.string(),
     }),
     notifyBcsc: z.boolean(),
-    notifyIcbc: z.boolean(),
+    notifyIcbc: z.boolean().nullable(),
     icbc: z.object({
       driversLicenseNumber: z.string(),
       heightCm: z.string(),
@@ -137,7 +144,7 @@ export const defaultFormValues = (): AddressChangeFormValues => ({
   mailingSameAsResidential: null,
   mailingAddress: { ...emptyAddress },
   notifyBcsc: true,
-  notifyIcbc: true,
+  notifyIcbc: null,
   icbc: { driversLicenseNumber: '', heightCm: '', weightKg: '', securityKeyword: '' },
 })
 
@@ -213,6 +220,15 @@ export function withValidFieldsOnly(
   return cleaned as AddressChangeFormValues
 }
 
+/** Street parts of an address, as split out by the geocoder. */
+type StreetParts = {
+  unit: string
+  streetNumber: string
+  streetName: string
+  streetType: string
+  streetDirection: string
+}
+
 const toApiAddress = (address: Partial<TokenAddress>) => ({
   country: address.country ?? '',
   addressLineOne: address.addressLineOne ?? '',
@@ -222,14 +238,24 @@ const toApiAddress = (address: Partial<TokenAddress>) => ({
   postalCode: address.postalCode ?? '',
 })
 
-const formAddressToApi = (address: AddressChangeFormValues['residentialAddress']) =>
-  toApiAddress(toAddressLike(address))
+const formAddressToApi = (address: AddressChangeFormValues['residentialAddress']) => {
+  const part = (value: string | undefined) => value?.trim() || undefined
+  return {
+    ...toApiAddress(toAddressLike(address)),
+    unitNumber: part(address.unit),
+    streetNumber: part(address.streetNumber),
+    streetName: part(address.streetName),
+    streetType: part(address.streetType),
+    streetDirection: part(address.streetDirection),
+  }
+}
 
 /** Maps form state to the POST /api/v1/address-change body. MSP is not offered yet, so it is never notified. */
 export function toAddressChangeRequest(
   values: AddressChangeFormValues,
   user: UserSummary,
   idempotencyKey: string,
+  oldParts?: Partial<StreetParts> | null,
 ) {
   const icbc = values.notifyIcbc
     ? {
@@ -250,7 +276,14 @@ export function toAddressChangeRequest(
       emailAddress: user.email || undefined,
       ...icbc,
     },
-    oldAddress: toApiAddress(user.currentAddress ?? {}),
+    oldAddress: {
+      ...toApiAddress(user.currentAddress ?? {}),
+      unitNumber: oldParts?.unit || undefined,
+      streetNumber: oldParts?.streetNumber || undefined,
+      streetName: oldParts?.streetName || undefined,
+      streetType: oldParts?.streetType || undefined,
+      streetDirection: oldParts?.streetDirection || undefined,
+    },
     newAddress: formAddressToApi(values.residentialAddress),
     mailingAddress:
       values.mailingSameAsResidential === false
@@ -258,7 +291,7 @@ export function toAddressChangeRequest(
         : undefined,
     notificationIntent: {
       notifyBcsc: values.notifyBcsc,
-      notifyIcbc: values.notifyIcbc,
+      notifyIcbc: values.notifyIcbc === true,
       notifyMsp: false,
     },
   }

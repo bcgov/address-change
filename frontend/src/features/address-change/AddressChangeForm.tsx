@@ -4,7 +4,7 @@ import { useForm } from 'react-hook-form'
 import { AlertBanner, Button } from '@bcgov/design-system-react-components'
 import { useAuth } from '@/auth/auth-context'
 import { zodResolver } from '@/utils/zod-resolver'
-import type { AddressSuggestion } from '@/service/geocoder'
+import { splitAddress, type AddressSuggestion } from '@/service/geocoder'
 import { submitAddressChange } from './api'
 import {
   addressChangeFormSchema,
@@ -47,7 +47,7 @@ const STEP_TITLES = [
   'When does your new address take effect?',
   'Enter your new residential address',
   'Do you have a different mailing address?',
-  'Partner details',
+  'Do you have a valid BC Driver’s License?',
   'Review and submit',
 ]
 const MAILING_ADDRESS_TITLE = 'Enter your mailing address'
@@ -208,8 +208,9 @@ const AddressChangeForm: FC<Props> = ({
       setError(null)
       setPhase('submitting')
       try {
+        const oldParts = user.currentAddress ? await splitAddress(user.currentAddress) : null
         const ack = await submitAddressChange(
-          toAddressChangeRequest(values, user, draft.idempotencyKey),
+          toAddressChangeRequest(values, user, draft.idempotencyKey, oldParts),
         )
         setRequestId(ack.requestId)
         setPhase('done')

@@ -184,7 +184,7 @@ export const NewAddressStep: FC<{
   )
 }
 
-export const PartnersStep: FC<{ control: FormControl; notifyIcbc: boolean }> = ({
+export const PartnersStep: FC<{ control: FormControl; notifyIcbc: boolean | null }> = ({
   control,
   notifyIcbc,
 }) => (
@@ -194,27 +194,27 @@ export const PartnersStep: FC<{ control: FormControl; notifyIcbc: boolean }> = (
         control={control}
         name="notifyIcbc"
         render={({ field }) => (
-          <div className="large-radio-group">
+          <div className="radio-card-group">
             <RadioGroup
-              label="Do you have a valid BC Driver’s License?"
+              aria-label="Do you have a valid BC Driver’s License?"
               name={field.name}
               onChange={(value) => field.onChange(value === 'yes')}
-              value={field.value ? 'yes' : 'no'}
+              value={field.value === null ? '' : field.value ? 'yes' : 'no'}
             >
-              <Radio value="yes">Yes</Radio>
-              <Radio value="no">No</Radio>
+              <Radio value="yes">Yes, I have a valid BC Driver’s License.</Radio>
+              <Radio value="no">No, I do not have a valid BC Driver’s License.</Radio>
             </RadioGroup>
           </div>
         )}
       />
     </FormSection>
-    {!notifyIcbc && (
+    {notifyIcbc === false && (
       <InlineAlert
         description="If you have a BCID photo card, please go to your local ICBC or Service BC office"
         variant="info"
       />
     )}
-    {notifyIcbc && (
+    {notifyIcbc === true && (
       <FormSection
         description="ICBC needs these details to match your record. Enter them exactly as they appear on your driver’s licence."
         title="ICBC requirements"

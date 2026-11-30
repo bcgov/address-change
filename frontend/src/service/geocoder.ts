@@ -76,3 +76,35 @@ export async function searchAddresses(
   const body = (await response.json()) as { features?: GeocoderFeature[] }
   return (body.features ?? []).flatMap((feature) => toSuggestion(feature) ?? [])
 }
+
+const normalize = (value: string) =>
+  value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+
+/** Splits a known single-line address into street parts; null when the geocoder has no exact match. */
+export async function splitAddress(address: {
+  addressLineOne: string
+  addressLineTwo?: string
+  locality?: string
+  region?: string
+}): Promise<AddressSuggestion | null> {
+  if (!address.addressLineOne.trim()) return null
+  const query = [address.addressLineOne, address.locality, address.region || 'BC']
+    .filter(Boolean)
+    .join(', ')
+  try {
+    const match = (await searchAddresses(query)).find(
+      (suggestion) => normalize(suggestion.addressLineOne) === normalize(address.addressLineOne),
+    )
+    if (!match) return null
+    // The token keeps the unit on line two (e.g. "Unit 5"); the geocoder match is for the building.
+    const unit = (address.addressLineTwo ?? '')
+      .replace(/^(unit|suite|apt|apartment|#)\s*/i, '')
+      .trim()
+    return { ...match, unit: match.unit || unit }
+  } catch {
+    return null
+  }
+}

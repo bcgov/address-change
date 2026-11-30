@@ -180,7 +180,8 @@ describe('AddressChangeForm step flow', () => {
     await userEvent.click(await screen.findByRole('radio', { name: /No, my mailing address/ }))
     await click('Continue')
 
-    expect(await screen.findByRole('radio', { name: 'Yes' })).toBeChecked()
+    await userEvent.click(await screen.findByRole('radio', { name: /^Yes, I have/ }))
+    expect(screen.getByRole('radio', { name: /^Yes, I have/ })).toBeChecked()
     expect(screen.queryByText(/Medical Services Plan/)).not.toBeInTheDocument()
     expect(screen.queryByText("Usually your mother's maiden name.")).not.toBeInTheDocument()
 
@@ -211,7 +212,7 @@ describe('AddressChangeForm step flow', () => {
   })
 
   test('security keyword is masked until shown', async () => {
-    renderForm({ initialDraft: { idempotencyKey: 'k', step: 5, values: {} } })
+    renderForm({ initialDraft: { idempotencyKey: 'k', step: 5, values: { notifyIcbc: true } } })
     const keyword = await screen.findByLabelText(/Security keyword/)
     expect(keyword).toHaveAttribute('type', 'password')
     await userEvent.click(screen.getByRole('button', { name: 'Show security keyword' }))
@@ -220,9 +221,9 @@ describe('AddressChangeForm step flow', () => {
   })
 
   test('hides ICBC requirements when ICBC is unchecked', async () => {
-    renderForm({ initialDraft: { idempotencyKey: 'k', step: 5, values: {} } })
+    renderForm({ initialDraft: { idempotencyKey: 'k', step: 5, values: { notifyIcbc: true } } })
     expect(await screen.findByLabelText(/Security keyword/)).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('radio', { name: 'No' }))
+    await userEvent.click(screen.getByRole('radio', { name: /^No, I do not have/ }))
     await waitFor(() => expect(screen.queryByLabelText(/Security keyword/)).not.toBeInTheDocument())
   })
 

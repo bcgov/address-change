@@ -22,6 +22,7 @@ const filled = () => ({
     country: 'Canada',
   },
   mailingSameAsResidential: true,
+  notifyIcbc: true,
   icbc: { driversLicenseNumber: '1234567', heightCm: '175', weightKg: '70', securityKeyword: 'k' },
 })
 
@@ -172,6 +173,33 @@ describe('toAddressChangeRequest', () => {
     expect(body.mailingAddress).toBeUndefined()
     expect(body.newAddress.addressLineOne).toBe('1 Main St')
     expect(body.newAddress.addressLineTwo).toBeUndefined()
+  })
+
+  test('sends the street parts of the new and mailing addresses as separate fields', () => {
+    const detailed = {
+      ...filled().residentialAddress,
+      unit: ' 202 ',
+      streetDirection: 'N',
+    }
+    const body = toAddressChangeRequest(
+      {
+        ...filled(),
+        residentialAddress: detailed,
+        mailingSameAsResidential: false,
+        mailingAddress: detailed,
+      },
+      user,
+      'k',
+    )
+    const parts = {
+      unitNumber: '202',
+      streetNumber: '1',
+      streetName: 'Main',
+      streetType: 'St',
+      streetDirection: 'N',
+    }
+    expect(body.newAddress).toMatchObject({ ...parts, addressLineOne: '1 Main St N' })
+    expect(body.mailingAddress).toMatchObject(parts)
   })
 
   test('always disables MSP and sends ICBC details only when ICBC is selected', () => {
