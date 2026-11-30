@@ -55,6 +55,8 @@ s3:
 # Render a one-shot Job with --show-only templates/recovery-job.yaml.
 recovery:
   enabled: false
+  # new-database preserves the original target; existing-empty is for fresh bootstrap.
+  mode: new-database
   database: ""
   object: ""
   migrationRole: address_change_migration

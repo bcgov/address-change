@@ -32,7 +32,7 @@ class PostgreSQLVersionTests(unittest.TestCase):
         env = {item['name']: item['value'] for item in container['env'] if 'value' in item}
         self.assertEqual(env['PGVERSION'], '18')
         hook = next(obj for obj in objects if obj['kind'] == 'Job')
-        self.assertEqual(hook['spec']['template']['spec']['containers'][0]['image'], 'postgres:18.6-alpine')
+        self.assertEqual(hook['spec']['template']['spec']['containers'][0]['image'], 'postgres:18.7-alpine')
         guard = pod['initContainers'][0]
         self.assertEqual(guard['image'], container['image'])
         self.assertTrue(guard['volumeMounts'][0]['readOnly'])
@@ -41,7 +41,7 @@ class PostgreSQLVersionTests(unittest.TestCase):
         for chart in ['address-change-db-bootstrap', 'address-change-db-backup']:
             with self.subTest(chart=chart):
                 job = next(obj for obj in render(CHART.parent / chart) if obj['kind'] == 'Job')
-                self.assertEqual(job['spec']['template']['spec']['containers'][0]['image'], 'postgres:18.6-alpine')
+                self.assertEqual(job['spec']['template']['spec']['containers'][0]['image'], 'postgres:18.7-alpine')
 
     def test_guard_reads_overridden_data_path(self):
         objects = render(extra=['--set', 'env.PGROOT=/custom/root', '--set', 'env.PGDATA=/custom/data'])

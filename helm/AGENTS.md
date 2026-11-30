@@ -7,5 +7,6 @@
 - Use the `openshift-deployment` skill for workload changes and `github-actions` for workflow changes.
 - Build chart dependencies before rendering or running tests; generated `charts/` dependencies are ignored.
 - Run the three Python test suites listed in `OPERATIONS.md`, Helm lint on the affected charts, and Bash syntax checks on changed scripts.
+- Reusable workflow inputs and pre-deployment validation are tested by `tests/test_database_workflow.py`.
 - Never print rendered legacy-mode Secrets or real credential values in test output.
 - Runtime credentials come from Vault in workflow deployments. No cluster operations are required for local chart checks.

@@ -15,11 +15,42 @@ on:
         options: [test, prod]
         required: true
       recovery_database:
-        description: Unused database name for recovery
+        description: Target database (unused for new-database; bootstrapped application DB for existing-empty)
         type: string
+      recovery_mode:
+        description: Recovery target mode (keep application writers stopped for existing-empty)
+        type: choice
+        options: [new-database, existing-empty]
+        default: new-database
       recovery_archive:
         description: Exact S3 archive filename (blank selects latest)
         type: string
+  workflow_call:
+    inputs:
+      operation:
+        description: provision-patroni, configure-patroni, bootstrap, deploy-backup, or recover
+        type: string
+        required: true
+      environment:
+        description: Target environment (test or prod)
+        type: string
+        required: true
+      recovery_database:
+        description: Target database for recovery
+        type: string
+        default: ""
+      recovery_mode:
+        description: new-database or existing-empty
+        type: string
+        default: new-database
+      recovery_archive:
+        description: Exact S3 archive filename (blank selects latest)
+        type: string
+        default: ""
+    secrets:
+      OC_TOKEN:
+        description: Deployment token; the selected environment's OC_TOKEN takes precedence
+        required: true
 
 permissions: {}
 
@@ -28,7 +59,38 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  validate:
+    name: Validate database inputs
+    runs-on: ubuntu-26.04
+    timeout-minutes: 2
+    steps:
+      - name: Validate inputs before selecting a deployment environment
+        shell: bash
+        env:
+          OPERATION: ${{ inputs.operation }}
+          TARGET_ENV: ${{ inputs.environment }}
+          RECOVERY_MODE: ${{ inputs.recovery_mode }}
+          RECOVERY_DATABASE: ${{ inputs.recovery_database }}
+        run: |
+          set -euo pipefail
+          case "$TARGET_ENV" in
+            test|prod) ;;
+            *) echo '::error::environment must be test or prod'; exit 1 ;;
+          esac
+          case "$OPERATION" in
+            provision-patroni|configure-patroni|bootstrap|deploy-backup|recover) ;;
+            *) echo '::error::Unsupported database operation'; exit 1 ;;
+          esac
+          case "$RECOVERY_MODE" in
+            new-database|existing-empty) ;;
+            *) echo '::error::Unsupported recovery mode'; exit 1 ;;
+          esac
+          if [[ "$OPERATION" == recover && -z "$RECOVERY_DATABASE" ]]; then
+            echo '::error::recovery_database is required for recovery'
+            exit 1
+          fi
   database:
+    needs: [validate]
     runs-on: ubuntu-26.04
     permissions:
       contents: read
@@ -38,6 +100,7 @@ jobs:
       OPERATION: ${{ inputs.operation }}
       TARGET_ENV: ${{ inputs.environment }}
       RECOVERY_DATABASE: ${{ inputs.recovery_database }}
+      RECOVERY_MODE: ${{ inputs.recovery_mode }}
       RECOVERY_ARCHIVE: ${{ inputs.recovery_archive }}
       OC_NAMESPACE: ${{ vars.OC_NAMESPACE }}
       OC_SERVER: ${{ vars.OC_SERVER }}

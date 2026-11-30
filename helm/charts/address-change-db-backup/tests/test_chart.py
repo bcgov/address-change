@@ -163,6 +163,35 @@ pg_dump() { case " $* " in *" --schema=address_change --strict-names "*) ;; *) e
         env = {x['name']: x for x in deployment['spec']['template']['spec']['containers'][0]['env']}
         self.assertEqual(env['WEBHOOK_URL']['valueFrom']['secretKeyRef'], {'name': 'backup-alerts', 'key': 'url'})
 
+    def test_recovery_attempt_names_are_unique_and_valid(self):
+        options = ['--set', 'backup-storage.enabled=false', '--set', 's3.endpoint=https://fixture.invalid',
+                   '--set', 's3.bucket=fixture', '--set', 'recovery.enabled=true',
+                   '--set', 'recovery.mode=existing-empty', '--set', 'recovery.database=address_change']
+        names = [next(x for x in render(extra=options) if '-recover-' in x['metadata']['name'])
+                 ['metadata']['name'] for _ in range(3)]
+        self.assertEqual(len(set(names)), 3)
+        for name in names:
+            self.assertLessEqual(len(name), 63)
+            self.assertRegex(name, r'^[a-z0-9][a-z0-9-]*[a-z0-9]$')
+
+    def test_existing_empty_recovery_requires_explicit_mode_and_application_target(self):
+        base = ['--set', 'backup-storage.enabled=false', '--set', 's3.endpoint=https://fixture.invalid',
+                '--set', 's3.bucket=fixture', '--set', 'recovery.enabled=true']
+        objects = render(extra=[*base, '--set', 'recovery.mode=existing-empty',
+                                '--set', 'recovery.database=address_change'])
+        job = next(x for x in objects if '-recover-' in x['metadata']['name'])
+        env = {x['name']: x for x in job['spec']['template']['spec']['containers'][0]['env']}
+        self.assertEqual(env['RECOVERY_MODE']['value'], 'existing-empty')
+        config = next(x for x in objects if x['kind'] == 'ConfigMap')['data']
+        self.assertIn('recovery-prepare.sql', config)
+        for mode, target in [('new-database', 'address_change'), ('existing-empty', 'scratch'),
+                             ('existing-empty', 'postgres'), ('existing-empty', 'template1'),
+                             ('existing-empty', 'invalid-name'), ('unknown', 'address_change')]:
+            with self.subTest(mode=mode, target=target):
+                with self.assertRaises(AssertionError):
+                    render(extra=[*base, '--set', f'recovery.mode={mode}',
+                                  '--set', f'recovery.database={target}'])
+
 
 if __name__ == '__main__':
     unittest.main(argv=[__file__, *unittest_args])

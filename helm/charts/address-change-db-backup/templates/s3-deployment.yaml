@@ -20,6 +20,8 @@ data:
   recovery-grants.sql: |
     {{- .Files.Get "files/recovery-grants.sql" | trimSuffix "\n" | nindent 4 }}
     {{- include "address-change-db-permissions.grants" . | nindent 4 }}
+  recovery-prepare.sql: |
+    {{- .Files.Get "files/recovery-prepare.sql" | trimSuffix "\n" | nindent 4 }}
   backup.postgres.plugin: |
     {{- (first $storage.config).contents | nindent 4 }}
   backup.conf: |
@@ -49,7 +51,7 @@ spec:
         {{- include "ac-db.vault.annotations" (merge (dict "root" .) $vault) | nindent 8 }}
         {{- include "ac-db.vault.tokenAnnotation" . | nindent 8 }}
         {{- end }}
-        checksum/config: {{ printf "%s%s%s%s%s" (.Files.Get "files/s3-operations.sh") (.Files.Get "files/recovery-grants.sql") (include "address-change-db-permissions.grants" .) (toJson $storage.config) (toJson .Values.database) | sha256sum }}
+        checksum/config: {{ printf "%s%s%s%s%s%s" (.Files.Get "files/s3-operations.sh") (.Files.Get "files/recovery-grants.sql") (.Files.Get "files/recovery-prepare.sql") (include "address-change-db-permissions.grants" .) (toJson $storage.config) (toJson .Values.database) | sha256sum }}
     spec:
       {{- if .Values.vault.enabled }}
       serviceAccountName: {{ .Values.vault.serviceAccountName }}
