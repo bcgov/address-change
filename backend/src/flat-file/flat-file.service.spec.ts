@@ -1,11 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { PartnerSystem } from '../../generated/prisma/client.js'
 import type { RequestEncryptionService } from '../address-change/request-encryption.service'
-import {
-  FLAT_FILE_ACTOR,
-  FLAT_FILE_DATA_LOCK,
-  FlatFileService,
-} from './flat-file.service'
+import { FLAT_FILE_ACTOR, FLAT_FILE_DATA_LOCK, FlatFileService } from './flat-file.service'
 import type { S3Transport } from './s3.transport'
 import type { SftpTransport } from './sftp.transport'
 import type { PrismaService } from '../prisma.service'
