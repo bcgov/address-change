@@ -1,0 +1,82 @@
+#!/bin/bash
+set -euo pipefail
+export PGHOST=127.0.0.1 PGPORT=5432 PGUSER=postgres PGSSLMODE=disable
+export ARCHIVE_ENDPOINT=https://fixture.invalid ARCHIVE_BUCKET=fixture ARCHIVE_PREFIX=backups
+export MIGRATION_ROLE=address_change_migration RUNTIME_ROLE=address_change_runtime
+export RECOVERY_PASSWORD=synthetic RECOVERY_OBJECT=fixture.sql.gz RECOVERY_DATABASE=address_change
+export RECOVERY_MODE=existing-empty FIXTURE_ARCHIVE=/tmp/archive.sql.gz
+initdb -D /tmp/pgdata -A trust >/dev/null
+pg_ctl -D /tmp/pgdata -l /tmp/server.log -w start >/dev/null
+trap 'pg_ctl -D /tmp/pgdata -m immediate stop >/dev/null' EXIT
+sql() { psql -X -v ON_ERROR_STOP=1 -d "$1" -c "$2" >/dev/null; }
+value() { psql -XAt -v ON_ERROR_STOP=1 -d "$1" -c "$2"; }
+sql postgres "CREATE ROLE $MIGRATION_ROLE LOGIN PASSWORD 'synthetic-migration'; CREATE ROLE $RUNTIME_ROLE LOGIN PASSWORD 'synthetic-runtime';"
+password_before=$(value postgres "SELECT rolpassword FROM pg_authid WHERE rolname='$MIGRATION_ROLE'")
+sql postgres "CREATE DATABASE fixture_source OWNER $MIGRATION_ROLE"
+sql fixture_source "SET ROLE $MIGRATION_ROLE; CREATE SCHEMA address_change; CREATE TABLE address_change.fixture_record(id integer PRIMARY KEY, payload text); INSERT INTO address_change.fixture_record VALUES (42,'synthetic-data');"
+# Include the role section to ensure recovery preserves bootstrapped passwords.
+pg_dumpall --roles-only --no-role-passwords | gzip > /tmp/archive.sql.gz
+pg_dump -d fixture_source --schema=address_change | gzip >> /tmp/archive.sql.gz
+reset_target() {
+  sql postgres 'DROP DATABASE IF EXISTS address_change WITH (FORCE)'
+  sql postgres "CREATE DATABASE address_change OWNER $MIGRATION_ROLE"
+  sql address_change "CREATE SCHEMA address_change AUTHORIZATION $MIGRATION_ROLE; ALTER DEFAULT PRIVILEGES FOR ROLE $MIGRATION_ROLE IN SCHEMA address_change GRANT SELECT,INSERT,UPDATE,DELETE ON TABLES TO $RUNTIME_ROLE;"
+}
+restore() { /bin/bash /ac-backup/s3-operations.sh restore > /tmp/result.log 2>&1; }
+reject() {
+  if restore; then echo "Unexpected recovery success: $1"; exit 1; fi
+  echo "Rejected: $1"
+}
+reset_target
+restore || { cat /tmp/result.log; exit 1; }
+test "$(value address_change 'SELECT id FROM address_change.fixture_record')" = 42
+test "$(value address_change "SELECT has_table_privilege('$RUNTIME_ROLE','address_change.fixture_record','SELECT')")" = t
+test "$(value postgres "SELECT rolpassword FROM pg_authid WHERE rolname='$MIGRATION_ROLE'")" = "$password_before"
+echo 'Restored existing bootstrapped database; runtime grants and passwords preserved'
+reject 'second restore into populated database'
+test "$(value address_change 'SELECT count(*) FROM address_change.fixture_record')" = 1
+for object in \
+  'CREATE TABLE address_change.sentinel(id int)' \
+  'CREATE VIEW address_change.sentinel AS SELECT 1 AS id' \
+  'CREATE SEQUENCE address_change.sentinel' \
+  "CREATE FUNCTION address_change.sentinel() RETURNS int LANGUAGE sql AS 'SELECT 1'" \
+  'CREATE SCHEMA unexpected'; do
+  reset_target
+  sql address_change "$object"
+  reject "$object"
+done
+reset_target
+sql postgres 'ALTER DATABASE address_change OWNER TO postgres'
+reject 'wrong database owner'
+reset_target
+sql address_change 'ALTER SCHEMA address_change OWNER TO postgres'
+reject 'wrong application schema owner'
+test "$(value address_change "SELECT pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname='address_change'")" = postgres
+reset_target
+sql address_change 'SELECT lo_create(0)'
+reject 'large object in target database'
+test "$(value address_change 'SELECT count(*) FROM pg_largeobject_metadata')" = 1
+reset_target
+psql -X -d address_change -c 'SELECT pg_sleep(30)' >/tmp/connection.log 2>&1 &
+writer=$!
+for attempt in {1..50}; do
+  if [[ "$(value postgres "SELECT count(*) FROM pg_stat_activity WHERE datname='address_change'")" != 0 ]]; then break; fi
+  sleep 0.1
+done
+reject 'other database connection'
+kill "$writer"
+wait "$writer" || true
+# Disconnect the backend before further tests.
+sql postgres "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='address_change'"
+reset_target
+printf '%s\n' '-- PostgreSQL database dump' 'CREATE SCHEMA address_change;' 'SELECT 1/0;' | gzip > /tmp/broken.sql.gz
+FIXTURE_ARCHIVE=/tmp/broken.sql.gz reject 'invalid archive SQL'
+test "$(value address_change "SELECT pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname='address_change'")" = "$MIGRATION_ROLE"
+echo 'Failed restore rolled back schema preparation'
+sql postgres 'DROP DATABASE address_change'
+reject 'missing bootstrapped database'
+test "$(value postgres "SELECT count(*) FROM pg_database WHERE datname='address_change'")" = 0
+export RECOVERY_MODE=new-database RECOVERY_DATABASE=address_change_recovered
+restore || { cat /tmp/result.log; exit 1; }
+test "$(value address_change_recovered 'SELECT id FROM address_change.fixture_record')" = 42
+echo 'Original new-database mode restored into a separate database'

@@ -72,9 +72,10 @@ case "$OPERATION" in
     oc -n "$OC_NAMESPACE" rollout status deployment/"$release"-s3 --timeout=5m
     ;;
   recover)
-    : "${RECOVERY_DATABASE:?Supply an unused recovery database name}"
+    : "${RECOVERY_DATABASE:?Supply the recovery target database name}"
     job=$(helm template "$release" "$chart" "${options[@]}" \
       --set recovery.enabled=true \
+      --set-string "recovery.mode=${RECOVERY_MODE:-new-database}" \
       --set-string "recovery.database=$RECOVERY_DATABASE" \
       --set-string "recovery.object=$RECOVERY_ARCHIVE" \
       --show-only templates/recovery-job.yaml |

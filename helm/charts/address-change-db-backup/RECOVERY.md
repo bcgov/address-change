@@ -4,6 +4,20 @@ Use this procedure to restore an S3 backup into a fresh PostgreSQL database. The
 recovery Job restores the application schema and data and applies database-specific
 grants. It uses the roles established by the bootstrap chart.
 
+| Recovery mode | Target | Purpose |
+| --- | --- | --- |
+| `new-database` (default) | An unused database name | Keep the original database for investigation and rollback |
+| `existing-empty` | The configured application database, already bootstrapped | Rebuild an environment without changing the application database name |
+
+`existing-empty` is not an overwrite mode. It rejects user objects (including
+empty tables, views, sequences, and functions), unexpected schemas, large
+objects, a different database/schema owner, or other connections to the target.
+It permits bootstrap's default grants. The empty `address_change` schema is
+removed without `CASCADE` so the archive can recreate it. Preparation, restore,
+and grants run in one transaction; a failure rolls back those changes. It does
+not change role passwords. Application writers must remain stopped throughout;
+the connection check is a refusal check, not a mechanism that fences applications.
+
 ## 1. Choose the recovery point and target
 
 - For data corruption or accidental deletion, use the existing Patroni cluster
@@ -14,8 +28,11 @@ grants. It uses the roles established by the bootstrap chart.
   cluster and run the [bootstrap chart](../address-change-db-bootstrap/README.md).
   For the standard release layout, run `provision-patroni`, `bootstrap`, and
   `deploy-backup` in order using the [database operations workflow](README.md#github-actions).
-  Bootstrap creates the roles and an empty application database. Choose a
-  different, unused name for the restore. Configure the backup chart for the
+  Bootstrap creates the roles and an empty application database. Use
+  `recovery_mode=existing-empty` and `recovery_database=address_change` to restore
+  directly into it, or keep the default mode and choose an unused name.
+  Do not deploy/restart the application or run Flyway before restoring.
+  Configure the backup chart for the
   replacement endpoint, Patroni superuser Vault entry, and network policy selector.
   Prepare application access to the replacement Patroni service.
 - Record the environment, original database, target database, and S3 object
@@ -30,7 +47,8 @@ grants. It uses the roles established by the bootstrap chart.
 Use the chart revision containing the restore fix that preserves PostgreSQL's
 `\unrestrict` command. The Job mounts scripts from the installed release's
 ConfigMap, so upgrade the S3 backup release with that revision before creating
-the Job. Follow the [S3 installation instructions](README.md#s3-storage-and-recovery).
+the Job, including its `recovery-prepare.sql` script (chart 0.4.0 or later).
+Follow the [S3 installation instructions](README.md#s3-storage-and-recovery).
 Use the same release name and namespace for installation and recovery.
 
 Prepare the [Vault database paths](../address-change-db-permissions/VAULT.md)
@@ -54,8 +72,9 @@ counts, and account for autoscalers or automation that could restart writers.
 ## 3. Restore the archive
 
 In GitHub Actions, run **Address Change database operations** with
-`operation=recover`, the target environment, an unused `recovery_database`,
-and the selected filename in `recovery_archive`. The workflow reports the
+`operation=recover`, the target environment, the appropriate `recovery_mode`,
+target `recovery_database`, and selected filename in `recovery_archive`.
+The workflow reports the
 Job result and leaves the database available for validation. For a replacement
 cluster with custom chart values, use the command below. See
 [GitHub Environment setup](README.md#github-actions).
@@ -76,6 +95,7 @@ helm dependency build "$chart"
 helm template "$release" "$chart" -n "$namespace" \
   -f "$chart/environments/test.yaml" -f test-s3.yaml \
   --set recovery.enabled=true \
+  --set recovery.mode=new-database \
   --set-string recovery.database="$target" \
   --set-string recovery.object="$archive" \
   --show-only templates/recovery-job.yaml > /tmp/address-change-recovery-job.yaml
@@ -118,6 +138,66 @@ for the retry.
 Keep the original database while rollback is still needed. Before new writes,
 rollback can switch the application configuration back if the original is
 usable. After new writes, assess and reconcile them before switching back.
+
+## Full-environment recovery into the bootstrapped database
+
+This differs from a fresh installation: **restore before starting Flyway or the
+application**. Select and record an exact known-good archive first. Do not rely
+on latest-selection during this sequence; an empty database's scheduled backup
+could otherwise become the latest archive.
+
+1. Recreate platform prerequisites (namespace, Vault authentication/service
+   account and policies, required deployment permissions, network/image access,
+   GitHub environment settings, and storage quota). Retain/recover the original
+   encryption keys and all database credentials in Vault. This workflow does
+   not provision those platform prerequisites or recreate lost keys.
+2. Keep application deployments, Flyway, workers, autoscalers, and deployment
+   automation stopped. In a new environment, do not deploy the application yet.
+   After a reset of an existing namespace, pause its existing consumers and the
+   automation that could bring them back. No other target-database connection
+   may remain.
+3. Run `provision-patroni`, then `bootstrap`, waiting for each to succeed.
+4. Run `deploy-backup` from the revision containing this recovery change to
+   install the scripts and provision the backup role. Stop the backup scheduler
+   while restoring; the recovery Job uses its ConfigMap but not its pod:
+
+   ```sh
+   oc -n b5cfc6-test scale deployment/address-change-db-backup-s3 --replicas=0
+   oc -n b5cfc6-test rollout status deployment/address-change-db-backup-s3 --timeout=5m
+   ```
+
+   Do not run `deploy-backup` again during recovery: it restores the replica
+   count. The recovery role needs surviving archive access, not a new backup.
+5. Run the workflow with an exact archive filename. This example is TEST:
+
+   ```sh
+   gh workflow run address-change-database.yml \
+     --repo bcgov/address-change --ref main \
+     -f operation=recover -f environment=test \
+     -f recovery_mode=existing-empty \
+     -f recovery_database=address_change \
+     -f recovery_archive=REPLACE-WITH-KNOWN-GOOD-ARCHIVE.sql.gz
+   ```
+
+6. Wait for recovery to succeed and validate records, runtime access, and Flyway
+   history. The normal database name is retained; no cutover to a scratch name
+   is required. If the Job fails, stop and inspect its sanitized error output.
+   Do not drop existing objects to bypass an empty-target refusal.
+7. Deploy/restart the current application. Flyway reads the restored history
+   and applies any migrations newer than the backup. Validate the application
+   before restoring scheduled writers and automation to their recorded settings.
+8. Scale the backup deployment back to one replica. Create a new backup and
+   verify it, then check the scheduled backup/verification runs.
+
+   ```sh
+   oc -n b5cfc6-test scale deployment/address-change-db-backup-s3 --replicas=1
+   oc -n b5cfc6-test rollout status deployment/address-change-db-backup-s3 --timeout=5m
+   ```
+
+For PROD, explicitly substitute `b5cfc6-prod` and `environment=prod` after
+reviewing the target and the selected archive. This section covers database
+recovery; restoring the whole OpenShift environment also requires the platform
+and application resources listed above.
 
 ## 5. Close the drill or incident
 

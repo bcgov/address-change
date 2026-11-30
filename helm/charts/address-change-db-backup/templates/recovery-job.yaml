@@ -8,8 +8,18 @@
 {{- fail "recovery requires S3 mode" }}
 {{- end }}
 {{- $target := required "recovery.database is required" .Values.recovery.database }}
-{{- if or (not (regexMatch "^[a-z][a-z0-9_]{0,62}$" $target)) (has $target (list .Values.database.name "postgres" "template0" "template1")) }}
-{{- fail "recovery.database must be a distinct application database identifier" }}
+{{- $mode := .Values.recovery.mode }}
+{{- if not (has $mode (list "new-database" "existing-empty")) }}
+{{- fail "recovery.mode must be new-database or existing-empty" }}
+{{- end }}
+{{- if or (not (regexMatch "^[a-z][a-z0-9_]{0,62}$" $target)) (has $target (list "postgres" "template0" "template1")) }}
+{{- fail "recovery.database must be an application database identifier" }}
+{{- end }}
+{{- if and (eq $mode "new-database") (eq $target .Values.database.name) }}
+{{- fail "new-database recovery requires a distinct application database identifier" }}
+{{- end }}
+{{- if and (eq $mode "existing-empty") (ne $target .Values.database.name) }}
+{{- fail "existing-empty recovery must target the configured application database" }}
 {{- end }}
 {{- if and .Values.recovery.object (not (regexMatch "^[A-Za-z0-9][A-Za-z0-9_.-]*[.]sql[.]gz$" .Values.recovery.object)) }}
 {{- fail "recovery.object must be the exact .sql.gz object filename in the configured prefix" }}
@@ -69,6 +79,8 @@ spec:
             {{- end }}
             - name: RECOVERY_DATABASE
               value: {{ $target | quote }}
+            - name: RECOVERY_MODE
+              value: {{ $mode | quote }}
             - name: RECOVERY_OBJECT
               value: {{ .Values.recovery.object | quote }}
             {{- if not .Values.vault.enabled }}
