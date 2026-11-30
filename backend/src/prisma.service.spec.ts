@@ -31,6 +31,7 @@ describe('PrismaService', () => {
       await expect(
         service.withAdvisoryLock('job', async () => {
           expect(statements()).toEqual([
+            'SET idle_in_transaction_session_timeout = 0',
             'BEGIN',
             'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
           ])
@@ -52,6 +53,7 @@ describe('PrismaService', () => {
         service.withAdvisoryLock('job', () => Promise.reject(new Error('boom'))),
       ).rejects.toThrow('boom')
       expect(statements()).toEqual([
+        'SET idle_in_transaction_session_timeout = 0',
         'BEGIN',
         'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
         'ROLLBACK',

@@ -298,9 +298,14 @@ export class FlatFileService {
     if (operations.length === 0) return null
 
     const sequenceRows = await tx.$queryRaw<{ sequence: number }[]>`
-      SELECT COALESCE(MAX(batch_sequence), 0) + 1 AS sequence
-      FROM address_change.flat_file_batch
-      WHERE partner_id = ${partner.partnerId}::uuid AND file_date = ${fileDate}::date`
+      INSERT INTO address_change.flat_file_sequence (partner_id, file_date, last_sequence, updated_at, updated_by)
+      VALUES (${partner.partnerId}::uuid, ${fileDate}::date, 1, ${now}, ${FLAT_FILE_ACTOR})
+      ON CONFLICT (partner_id, file_date)
+      DO UPDATE SET
+        last_sequence = address_change.flat_file_sequence.last_sequence + 1,
+        updated_at = EXCLUDED.updated_at,
+        updated_by = EXCLUDED.updated_by
+      RETURNING last_sequence AS sequence`
     const batchSequence = sequenceRows[0]?.sequence ?? 1
     const fileName = flatFileName(partner.partnerName, now, batchSequence)
 

@@ -71,6 +71,8 @@ class PrismaService extends PrismaClientWithLogs implements OnModuleInit, OnModu
     const client = await this.pool.connect()
     try {
       // A transaction-scoped lock stays pinned to one server session, including behind transaction-mode PgBouncer.
+      // Keep this session out of idle-in-transaction timeout while whole-job work may run for several minutes.
+      await client.query('SET idle_in_transaction_session_timeout = 0')
       await client.query('BEGIN')
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [key])
       let result: T

@@ -121,6 +121,19 @@ jobs:
             -p ZONE="${{ inputs.target }}"
             -p NAME="${{ github.event.repository.name }}"
           triggers: ${{ inputs.triggers }}
+      - name: Apply disposable database purge ingress
+        if: inputs.environment != 'test' && inputs.environment != 'prod'
+        uses: bcgov/action-oc-runner@111868d1fc50db0a40417ba321d865ef5c931bbd # v1.7.0
+        with:
+          oc_namespace: ${{ vars.OC_NAMESPACE }}
+          login_attempts: 7
+          oc_server: ${{ vars.oc_server }}
+          oc_token: ${{ secrets.oc_token }}
+          commands: |
+            set -euo pipefail
+            name="${{ github.event.repository.name }}-${{ inputs.target }}"
+            patch=$(printf '{"spec":{"ingress":[{"from":[{"podSelector":{"matchLabels":{"app":"%s","deployment":"%s-backend"}}},{"podSelector":{"matchLabels":{"app":"%s","worker":"%s-flat-files"}}},{"podSelector":{"matchLabels":{"app":"%s","worker":"%s-data-purge"}}}]}]}}' "$name" "$name" "$name" "$name" "$name" "$name")
+            oc patch networkpolicy "$name-database-ingress" --type merge -p "$patch"
       # Flyway rejects edited or reordered migrations on an already-migrated
       # database. Disposable PR databases are rebuilt when the migrations change.
       - name: Reset disposable database if migrations changed
@@ -197,6 +210,9 @@ jobs:
               -p OIDC_SUBMISSION_SCOPE="${{ vars.OIDC_SUBMISSION_SCOPE }}"
               -p ENCRYPTION_KEY_ID="${{ vars.ENCRYPTION_KEY_ID }}"
               -p FLAT_FILE_JOB_SUSPEND="${{ vars.FLAT_FILE_JOB_SUSPEND || 'true' }}"
+              -p DATA_RETENTION_DAYS="${{ vars.DATA_RETENTION_DAYS || '30' }}"
+              -p DATA_PURGE_S3_FLAT_FILES="${{ vars.DATA_PURGE_S3_FLAT_FILES || 'true' }}"
+              -p S3_RETENTION_DAYS="${{ vars.S3_RETENTION_DAYS || '60' }}"
               -p ALLOW_DATA_RESET="${{ inputs.environment != 'prod' && 'true' || 'false' }}"
           - name: frontend
             file: frontend/openshift.deploy.yml
