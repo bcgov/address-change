@@ -28,6 +28,10 @@ on:
         description: Destination backup prefix (required and isolated from source for alternate namespaces/targets)
         type: string
         default: ""
+      patroni_values_file:
+        description: Reviewed tracked YAML under helm/ for replacement Patroni (blank uses chart defaults; must cover existing PVC capacity)
+        type: string
+        default: ""
       confirm_namespace:
         description: DESTRUCTIVE - type the exact namespace whose Address Change resources and PVCs will be erased
         type: string
@@ -80,6 +84,7 @@ jobs:
       OC_NAMESPACE: ${{ inputs.namespace || vars.OC_NAMESPACE }}
       CONFIGURED_NAMESPACE: ${{ vars.OC_NAMESPACE }}
       BACKUP_PREFIX: ${{ inputs.backup_prefix }}
+      PATRONI_VALUES_FILE: ${{ inputs.patroni_values_file }}
       OC_SERVER: ${{ vars.OC_SERVER }}
       DEPLOYMENT_TARGET: ${{ inputs.deployment_target || inputs.environment }}
       IMAGE_TAG: ${{ inputs.image_tag }}
@@ -130,6 +135,17 @@ jobs:
           VALIDATE_ENVIRONMENT: "true"
           RECOVERY_ARCHIVE: ${{ inputs.recovery_archive }}
         run: bash .github/scripts/address-change-database.sh
+      - name: Render reviewed replacement Patroni configuration before teardown
+        shell: bash
+        env:
+          OC_TOKEN: ${{ secrets.OC_TOKEN }}
+          OPERATION: provision-patroni
+          PATRONI_PLAN_ONLY: "true"
+        run: |
+          set -euo pipefail
+          export PATRONI_PLAN_FILE="$RUNNER_TEMP/address-change-patroni-plan.json"
+          printf 'PATRONI_PLAN_FILE=%s\n' "$PATRONI_PLAN_FILE" >> "$GITHUB_ENV"
+          bash .github/scripts/address-change-database.sh
       - name: Acquire maintenance lock, show scope, and destroy owned resources
         env:
           GH_TOKEN: ${{ github.token }}

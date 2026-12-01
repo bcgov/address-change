@@ -206,6 +206,7 @@ helm lint helm/charts/address-change-db-backup
 
 python3 helm/charts/patroni/tests/test_chart.py
 python3 helm/charts/address-change-db-backup/tests/test_chart.py
+python3 helm/charts/address-change-db-backup/tests/test_s3_operations.py
 python3 helm/charts/address-change-db-permissions/tests/test_vault.py
 python3 helm/tests/test_database_workflow.py
 python3 helm/tests/test_restore_environment.py

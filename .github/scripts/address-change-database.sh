@@ -29,13 +29,30 @@ vault_options=(--set vault.enabled=true
 
 if [[ "$OPERATION" == provision-patroni || "$OPERATION" == configure-patroni ]]; then
   chart=helm/charts/patroni
+  patroni_options=()
+  if [[ -n "${PATRONI_VALUES_FILE:-}" ]]; then
+    # Only checked-in Helm configuration may influence a destructive rebuild.
+    [[ "$PATRONI_VALUES_FILE" =~ ^helm/[A-Za-z0-9_./-]+[.]ya?ml$ && "$PATRONI_VALUES_FILE" != *..* ]] || {
+      echo 'PATRONI_VALUES_FILE must be a tracked YAML file under helm/' >&2; exit 1;
+    }
+    git ls-files --error-unmatch -- "$PATRONI_VALUES_FILE" >/dev/null
+    patroni_options+=(--values "$PATRONI_VALUES_FILE")
+  fi
   helm dependency build "$chart"
+  if [[ "${PATRONI_PLAN_ONLY:-false}" == true ]]; then
+    : "${PATRONI_PLAN_FILE:?Supply the replacement StatefulSet plan output path}"
+    umask 077
+    helm template address-change-db "$chart" -n "$OC_NAMESPACE" \
+      "${patroni_options[@]}" "${vault_options[@]}" --show-only templates/statefulset.yaml |
+      oc -n "$OC_NAMESPACE" create --dry-run=client --validate=false -f - -o json > "$PATRONI_PLAN_FILE"
+    exit
+  fi
   if [[ "$OPERATION" == provision-patroni ]]; then
     helm install address-change-db "$chart" -n "$OC_NAMESPACE" \
-      "${vault_options[@]}" --wait --timeout 15m
+      "${patroni_options[@]}" "${vault_options[@]}" --wait --timeout 15m
   else
     helm upgrade address-change-db "$chart" -n "$OC_NAMESPACE" \
-      "${vault_options[@]}" --reset-then-reuse-values --wait --timeout 15m
+      "${patroni_options[@]}" "${vault_options[@]}" --reset-then-reuse-values --wait --timeout 15m
   fi
   oc -n "$OC_NAMESPACE" get service address-change-db-patroni -o name
   exit

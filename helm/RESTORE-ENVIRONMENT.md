@@ -29,6 +29,17 @@ where the damaged database must survive for investigation.
 6. Choose an exact known-good archive for corruption recovery. Blank archive means
    the latest available filename, not a judgment that its data is correct. Preserve
    that object against expiry or deletion while recovery is running.
+7. Preserve and migrate any legacy `address-change-db-backup-backup-pvc` or
+   `address-change-db-backup-verification-pvc` archives before removing those
+   claims manually. The workflow refuses teardown while either claim exists,
+   even if an S3 backup is available; one archive does not preserve that history.
+8. Review replacement Patroni Helm configuration, especially storage and resource
+   requirements. A checked-in `patroni_values_file` can override chart defaults.
+   Before deletion, the rendered StatefulSet's data volume must be at least every
+   existing Patroni PVC's requested **and actual** capacity, with the same storage
+   class. Expanded PVCs must be represented in the reviewed file. If there are no
+   surviving data PVCs, explicitly selecting a reviewed values file is required;
+   the workflow cannot infer the lost database's required capacity from gzip size.
 
 ## Run the workflow
 
@@ -42,6 +53,7 @@ Open **Actions → Restore environment → Run workflow**.
 | `image_tag` | Existing tag shared by all three application images |
 | `recovery_archive` | Exact `.sql.gz` filename within `S3_PREFIX`; blank selects latest before teardown |
 | `backup_prefix` | New backups' destination prefix; blank keeps `S3_PREFIX` for an in-place rebuild. Required and non-overlapping with the source for another namespace or application target |
+| `patroni_values_file` | Reviewed, tracked YAML file under `helm/`; blank uses chart defaults only when existing PVCs provide a capacity baseline |
 | `confirm_namespace` | Type the exact resolved namespace to acknowledge destruction |
 | `resume_scheduled_jobs` | Default false; enable only when recovered flat-file deliveries should resume |
 
@@ -61,7 +73,8 @@ The workflow performs these stages in order:
    gzip integrity, and confirm it contains Address Change table definitions.
    Pin the selected filename for the remaining stages. This is a structural check;
    it does not prove the backup is semantically sound.
-3. Acquire the namespace's maintenance Lease, reject nonterminal deployment/database
+3. Render the reviewed Patroni configuration without creating it. Acquire the
+   namespace's maintenance Lease, validate replacement storage, and reject nonterminal deployment/database
    workflows (including approval-waiting and queued runs), print the deletion scope,
    suspend CronJobs, recheck their Jobs, stop writers, and delete owned resources.
    Remove the three database Helm releases and delete Patroni PVCs last.
@@ -70,7 +83,8 @@ The workflow performs these stages in order:
 5. Call the existing reusable application deployment. Flyway runs against the
    restored database. Keep scheduled flat-file deliveries suspended.
 6. Deploy database backups, check all three deployments, create a fresh S3 backup,
-   and verify it by restoring locally in the backup container. Optionally enable
+   and verify **that exact uploaded archive** by restoring locally in the backup
+   container. A different later-dated archive cannot satisfy this check. Optionally enable
    flat-file deliveries, then release the maintenance Lease.
 
 After success, check application login and a known restored draft. Confirm routes,
@@ -88,6 +102,7 @@ ConfigMaps, DCS Endpoints, and PVC names. The workflow refuses another Address C
 active/pending Address Change Jobs, or unrelated pods using selected PVCs. UID-based
 owner references include CronJob-generated Jobs and pods even when they have no
 application labels, including Jobs created before this workflow existed.
+Legacy backup/verification claims are a blocking condition, not deletion targets.
 
 The Namespace, Vault service account, platform ConfigMaps, unrelated workloads,
 and cluster-scoped PersistentVolumes are retained. Helm removes its own managed
@@ -103,12 +118,32 @@ Prepare the namespace and platform prerequisites first. Use a distinct
 with the original. Configure corresponding OIDC redirect/logout URLs and DNS.
 Run the separate `route-tls.yml` workflow if vanity Route TLS is required.
 
+First add and review a tracked values file, for example
+`helm/environments/patroni-test-recovery.yaml`, using a size with sufficient restore
+and WAL headroom (the size below is an example, not a sizing recommendation):
+
+```yaml
+replicaCount: 3
+persistentVolume:
+  enabled: true
+  storageClass: netapp-block-standard
+  size: 4Gi
+```
+
+Keep credentials in Vault. The workflow applies the same selected values file to
+both the preflight render and actual Patroni provisioning; it does not automatically
+reuse potentially stale or credential-bearing values from the old Helm release.
+Review other required overrides, including CPU/memory and image versions. If the
+reviewed chart defaults are sufficient for a lost cluster, explicitly passing
+`helm/charts/patroni/values.yaml` acknowledges that choice.
+
 ```sh
 gh workflow run restore-environment.yml --ref main \
   -f environment=test \
   -f namespace=b5cfc6-recovery-test \
   -f deployment_target=test-recovery \
   -f backup_prefix=address_change_db_backups_recovery_test \
+  -f patroni_values_file=helm/environments/patroni-test-recovery.yaml \
   -f confirm_namespace=b5cfc6-recovery-test \
   -f image_tag=YOUR_EXISTING_TAG
 ```
@@ -162,6 +197,10 @@ uses the original workflow inputs, and a blank archive is selected again. Supply
 an exact filename for repeatable recovery. **Re-run all jobs** also repeats the
 destructive stages. Review/delete terminal or stuck recovery Jobs as appropriate;
 the teardown refuses active/pending Jobs.
+
+Restore runs serialized in the workflow concurrency queue do not block the
+current owner. Approval-waiting restores and queued/waiting application/database
+operations still block teardown; stop those competing operations first.
 
 A different workflow run cannot take over a retained lock. If the original run
 cannot be resumed, stop it and all competing operations, inspect the recovered

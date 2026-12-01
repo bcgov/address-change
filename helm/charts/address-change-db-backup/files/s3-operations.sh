@@ -74,9 +74,14 @@ case "${1:-}" in
     pg_dump --format=plain --schema=address_change --strict-names | gzip >> "$archive"
     s3 cp "$archive" "$remote/${archive##*/}"
     echo "Uploaded ${archive##*/}"
+    printf 'BACKUP_UPLOADED=%s\n' "${archive##*/}"
     ;;
   verify)
-    object=$(latest_archive)
+    object=${2:-}
+    [[ -n "$object" ]] || object=$(latest_archive)
+    if [[ ! "$object" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*[.]sql[.]gz$ ]]; then
+      echo 'Invalid verification archive filename' >&2; exit 1
+    fi
     s3 cp "$remote/$object" "$work/$object"
     gzip -t "$work/$object"
     # Upstream verification uses the backup-role credentials for its local instance.
@@ -133,5 +138,5 @@ SQL
       }
     echo "Restored $object into $RECOVERY_DATABASE"
     ;;
-  *) echo 'Usage: s3-operations.sh inspect|backup|verify|restore' >&2; exit 2 ;;
+  *) echo 'Usage: s3-operations.sh inspect|backup|verify [archive.sql.gz]|restore' >&2; exit 2 ;;
 esac

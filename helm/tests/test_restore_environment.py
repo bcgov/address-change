@@ -18,7 +18,8 @@ spec.loader.exec_module(module)
 ENV = dict(OC_NAMESPACE='b5cfc6-test', TARGET_ENV='test', DEPLOYMENT_TARGET='test',
            CONFIRM_NAMESPACE='b5cfc6-test', GITHUB_RUN_ID='123', IMAGE_TAG='115',
            GITHUB_REPOSITORY='bcgov/address-change', CONFIGURED_NAMESPACE='b5cfc6-test',
-           S3_PREFIX='address_change_db_backups', BACKUP_PREFIX='')
+           S3_PREFIX='address_change_db_backups', BACKUP_PREFIX='',
+           PATRONI_VALUES_FILE='helm/charts/patroni/values.yaml')
 
 
 def resource(kind, name, labels=None, **extra):
@@ -31,6 +32,12 @@ class FakeRestore(module.Restore):
         self.items = deepcopy(list(items))
         self.holder = holder
         self.calls = []
+
+    def replacement_plan(self):
+        return dict(kind='StatefulSet', metadata={'name': 'address-change-db-patroni'}, spec={'replicas': 3,
+            'volumeClaimTemplates': [{'metadata': {'name': 'storage-volume'}, 'spec': {
+                'storageClassName': 'netapp-block-standard',
+                'resources': {'requests': {'storage': '1Gi'}}}}]})
 
     def oc(self, *args, payload=None):
         self.calls.append(args)
@@ -81,7 +88,10 @@ class RestoreEnvironmentTests(unittest.TestCase):
                   resource('StatefulSet', 'address-change-db-patroni', db),
                   resource('Pod', 'address-change-db-patroni-0', db),
                   resource('ConfigMap', 'address-change-db-leader'),
-                  resource('PersistentVolumeClaim', 'storage-volume-address-change-db-patroni-0')]
+                  resource('PersistentVolumeClaim', 'storage-volume-address-change-db-patroni-0',
+                           spec={'storageClassName': 'netapp-block-standard',
+                                 'resources': {'requests': {'storage': '1Gi'}}},
+                           status={'capacity': {'storage': '1Gi'}})]
         runner = FakeRestore(keep + remove)
         with patch.object(module, 'run', side_effect=self.helm):
             runner.teardown()
@@ -167,6 +177,99 @@ class RestoreEnvironmentTests(unittest.TestCase):
             runner.teardown()
         self.assertFalse(any(c[0] == 'delete' for c in runner.calls))
 
+    def test_legacy_backup_claims_block_before_deleting_or_uninstalling(self):
+        for name in module.LEGACY_BACKUP_CLAIMS:
+            runner = FakeRestore([resource('PersistentVolumeClaim', name)])
+            with patch.object(module, 'run', side_effect=self.helm) as commands, self.assertRaises(ValueError):
+                runner.teardown()
+            self.assertFalse(any(c[0] in ('delete', 'patch') for c in runner.calls))
+            self.assertFalse(any(c.args[0][0] == 'helm' for c in commands.call_args_list))
+
+    def test_reviewed_replacement_must_cover_actual_capacity_and_pending_expansion(self):
+        for request, capacity in [('1Gi', '2Gi'), ('2Gi', '1Gi')]:
+            pvc = resource('PersistentVolumeClaim', 'storage-volume-address-change-db-patroni-0',
+                           spec={'storageClassName': 'netapp-block-standard',
+                                 'resources': {'requests': {'storage': request}}},
+                           status={'capacity': {'storage': capacity}})
+            runner = FakeRestore([pvc])
+            with patch.object(module, 'run', side_effect=self.helm) as commands, self.assertRaises(ValueError):
+                runner.teardown()
+            self.assertFalse(any(c[0] in ('delete', 'patch') for c in runner.calls))
+            self.assertFalse(any(c.args[0][0] == 'helm' for c in commands.call_args_list))
+            plan = runner.replacement_plan()
+            plan['spec']['volumeClaimTemplates'][0]['spec']['resources']['requests']['storage'] = '2048Mi'
+            with patch.object(runner, 'replacement_plan', return_value=plan):
+                runner.validate_replacement_storage([pvc])
+            plan['spec']['volumeClaimTemplates'][0]['spec']['storageClassName'] = 'different-class'
+            with patch.object(runner, 'replacement_plan', return_value=plan), self.assertRaises(ValueError):
+                runner.validate_replacement_storage([pvc])
+
+    def test_storage_quantity_units_and_missing_replacement_plan(self):
+        self.assertEqual(module.storage_bytes('1Gi'), module.storage_bytes('1024Mi'))
+        self.assertEqual(module.storage_bytes('1G'), module.storage_bytes('1e9'))
+        self.assertLess(module.storage_bytes('1G'), module.storage_bytes('1Gi'))
+        for invalid in ('', '0', '-1Gi', 'unknown', '1,Gi'):
+            with self.assertRaises(ValueError):
+                module.storage_bytes(invalid)
+        with patch.dict(os.environ, dict(PATRONI_PLAN_FILE='/nonexistent/synthetic-plan.json')):
+            with self.assertRaises(ValueError):
+                module.Restore().replacement_plan()
+        with patch.dict(os.environ, dict(PATRONI_VALUES_FILE='')):
+            with self.assertRaisesRegex(ValueError, 'explicitly select'):
+                FakeRestore().validate_replacement_storage([])
+
+    def test_rendered_reviewed_replacement_covers_expanded_capacity(self):
+        rendered = subprocess.run(['helm', 'template', 'address-change-db', 'helm/charts/patroni',
+            '--set', 'vault.enabled=true', '--set', 'vault.role=fixture',
+            '--set', 'vault.databasePath=fixture/data/db', '--set', 'persistentVolume.size=2Gi',
+            '--show-only', 'templates/statefulset.yaml'], cwd=ROOT, text=True, capture_output=True, check=True)
+        plan = yaml.safe_load(rendered.stdout)
+        pvc = resource('PersistentVolumeClaim', 'storage-volume-address-change-db-patroni-0',
+                       spec={'storageClassName': 'netapp-block-standard',
+                             'resources': {'requests': {'storage': '1Gi'}}},
+                       status={'capacity': {'storage': '2Gi'}})
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'plan.json'
+            path.write_text(json.dumps(plan))
+            with patch.dict(os.environ, dict(PATRONI_PLAN_FILE=str(path))):
+                module.Restore().validate_replacement_storage([pvc])
+
+    def test_plan_and_install_share_the_reviewed_values_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            oc = folder / 'oc'
+            oc.write_text('''#!/bin/bash
+case " $* " in
+  *" login "*|*" get lease "*|*" get service "*) exit 0;;
+  *" create --dry-run=client "*) cat; exit 0;;
+  *) exit 99;;
+esac
+''')
+            helm = folder / 'helm'
+            helm.write_text('''#!/bin/bash
+printf '%s\\n' "$*" >> "$HELM_CALLS"
+case "$1" in
+  dependency|install) exit 0;;
+  template) printf '{"kind":"StatefulSet"}';;
+  *) exit 99;;
+esac
+''')
+            oc.chmod(0o755)
+            helm.chmod(0o755)
+            env = dict(os.environ, PATH=f'{folder}:{os.environ["PATH"]}', OC_SERVER='https://fixture.invalid',
+                       OC_TOKEN='synthetic-test-token', OPERATION='provision-patroni',
+                       PATRONI_PLAN_FILE=str(folder / 'plan.json'), HELM_CALLS=str(folder / 'helm-calls'))
+            script = ['/bin/bash', '.github/scripts/address-change-database.sh']
+            for plan_only in ('true', 'false'):
+                result = subprocess.run(script, cwd=ROOT, env=dict(env, PATRONI_PLAN_ONLY=plan_only),
+                                        text=True, capture_output=True)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            lines = (folder / 'helm-calls').read_text().splitlines()
+            for prefix in ('template ', 'install '):
+                command = next(line for line in lines if line.startswith(prefix))
+                self.assertIn('--values helm/charts/patroni/values.yaml', command)
+            self.assertEqual(json.loads((folder / 'plan.json').read_text())['kind'], 'StatefulSet')
+
     def test_waiting_and_queued_deployment_runs_block_teardown(self):
         for status in ('waiting', 'queued', 'pending', 'requested'):
             with self.subTest(status=status):
@@ -179,6 +282,19 @@ class RestoreEnvironmentTests(unittest.TestCase):
                 with patch.object(module, 'run', side_effect=github_runs), self.assertRaises(ValueError):
                     runner.teardown()
                 self.assertFalse(any(c[0] == 'delete' for c in runner.calls))
+
+    def test_serialized_restore_runs_do_not_block_current_owner(self):
+        for status in ('queued', 'pending', 'requested'):
+            runner = FakeRestore()
+
+            def github_runs(args):
+                if args[0] == 'gh':
+                    return '999\t.github/workflows/restore-environment.yml\n' if f'status={status}&' in args[3] else ''
+                return '[]'
+
+            with patch.object(module, 'run', side_effect=github_runs):
+                runner.teardown()
+            self.assertEqual(runner.holder, '123')
 
     def test_maintenance_lock_is_rechecked_after_deployment_approval(self):
         workflow = yaml.load((ROOT / '.github/workflows/reusable-deploy.yml').read_text(), Loader=yaml.BaseLoader)
@@ -237,13 +353,40 @@ class RestoreEnvironmentTests(unittest.TestCase):
             calls.append(args)
             if args[:2] == ('get', 'lease'):
                 return json.dumps({'spec': {'holderIdentity': '123'}})
-            if args[0] == 'exec' and args[-1] == 'verify':
+            if args[0] == 'exec' and args[-1] == 'backup':
+                return 'BACKUP_UPLOADED=2026-12-01-fresh.sql.gz\n'
+            if args[0] == 'exec' and args[-2] == 'verify':
                 raise RuntimeError('Synthetic verification failure')
             return ''
 
         with patch.object(runner, 'oc', side_effect=fake_oc), self.assertRaises(RuntimeError):
             runner.finish()
         self.assertFalse(any(c[0] in ('delete', 'patch') for c in calls))
+
+    def test_finish_verifies_exact_upload_and_requires_filename_before_unlocking(self):
+        for uploaded in ('BACKUP_UPLOADED=2026-12-01-fresh.sql.gz\n', '',
+                         'BACKUP_UPLOADED=../bad.sql.gz\n'):
+            calls = []
+            runner = module.Restore()
+
+            def fake_oc(*args, **kwargs):
+                calls.append(args)
+                if args[:2] == ('get', 'lease'):
+                    return json.dumps({'spec': {'holderIdentity': '123'}})
+                if args[0] == 'exec' and args[-1] == 'backup':
+                    return uploaded
+                return ''
+
+            with patch.object(runner, 'oc', side_effect=fake_oc):
+                if uploaded.startswith('BACKUP_UPLOADED=2026'):
+                    runner.finish()
+                    verify = next(c for c in calls if c[0] == 'exec' and c[-2] == 'verify')
+                    self.assertEqual(verify[-1], '2026-12-01-fresh.sql.gz')
+                    self.assertTrue(any(c[:2] == ('delete', 'lease') for c in calls))
+                else:
+                    with self.assertRaises(ValueError):
+                        runner.finish()
+                    self.assertFalse(any(c[0] == 'delete' for c in calls))
 
     def test_script_inspection_handles_configmap_and_job_and_exports_selected_archive(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -296,7 +439,9 @@ esac
         inspect = next(i for i, s in enumerate(steps) if s.get('id') == 'archive')
         teardown = next(i for i, s in enumerate(steps) if s.get('run', '').endswith('teardown'))
         restore = next(s for s in steps if 'OPERATION=recover' in s.get('run', ''))
+        plan = next(i for i, s in enumerate(steps) if s.get('env', {}).get('PATRONI_PLAN_ONLY') == 'true')
         self.assertLess(inspect, teardown)
+        self.assertLess(plan, teardown)
         self.assertEqual(restore['env']['RECOVERY_ARCHIVE'], '${{ steps.archive.outputs.archive }}')
         self.assertEqual(flow['jobs']['application']['needs'], ['rebuild'])
         self.assertEqual(flow['jobs']['application']['with']['force_suspend_jobs'], 'true')
