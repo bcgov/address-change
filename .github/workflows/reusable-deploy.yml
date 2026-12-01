@@ -16,6 +16,14 @@ on:
         description: Container tag
         default: ${{ github.event.number }}
         type: string
+      namespace:
+        description: Optional destination namespace; defaults to the environment setting
+        type: string
+        default: ""
+      force_suspend_jobs:
+        description: Keep scheduled writers stopped during environment recovery
+        type: boolean
+        default: false
       triggers:
         description: Triggers for deployment
         default: ""
@@ -38,16 +46,58 @@ permissions: {}
 jobs:
   init:
     name: Deploy (init)
+    permissions:
+      contents: read
     environment: ${{ inputs.environment }}
     outputs:
       triggered: ${{ steps.deploy.outputs.triggered }}
+      VAULT_ROLE: ${{ steps.context.outputs.VAULT_ROLE }}
+      VAULT_SERVICE_ACCOUNT: ${{ steps.context.outputs.VAULT_SERVICE_ACCOUNT }}
+      VAULT_DATABASE_PATH: ${{ steps.context.outputs.VAULT_DATABASE_PATH }}
+      VAULT_APP_PATH: ${{ steps.context.outputs.VAULT_APP_PATH }}
+      VAULT_S3_PATH: ${{ steps.context.outputs.VAULT_S3_PATH }}
+      VAULT_APP_S3_PATH: ${{ steps.context.outputs.VAULT_APP_S3_PATH }}
+      VAULT_NAMESPACE: ${{ steps.context.outputs.VAULT_NAMESPACE }}
+      VAULT_AUTH_PATH: ${{ steps.context.outputs.VAULT_AUTH_PATH }}
     runs-on: ubuntu-26.04
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Resolve deployment and Vault bindings
+        id: context
+        shell: bash
+        env:
+          TARGET_ENV: ${{ inputs.environment || 'dev' }}
+          OC_NAMESPACE: ${{ inputs.namespace || vars.OC_NAMESPACE }}
+          VAULT_ROLE: ${{ vars.VAULT_ROLE }}
+          VAULT_SERVICE_ACCOUNT: ${{ vars.VAULT_SERVICE_ACCOUNT }}
+          VAULT_DATABASE_PATH: ${{ vars.VAULT_DATABASE_PATH }}
+          VAULT_APP_PATH: ${{ vars.VAULT_APP_PATH }}
+          VAULT_S3_PATH: ${{ vars.VAULT_S3_PATH }}
+          VAULT_APP_S3_PATH: ${{ vars.VAULT_APP_S3_PATH }}
+          VAULT_NAMESPACE: ${{ vars.VAULT_NAMESPACE }}
+          VAULT_AUTH_PATH: ${{ vars.VAULT_AUTH_PATH }}
+        run: bash .github/scripts/address-change-context.sh
+      - name: Check environment recovery maintenance lock
+        if: inputs.environment == 'test' || inputs.environment == 'prod'
+        uses: bcgov/action-oc-runner@111868d1fc50db0a40417ba321d865ef5c931bbd # v1.7.0
+        with:
+          oc_namespace: ${{ inputs.namespace || vars.OC_NAMESPACE }}
+          oc_server: ${{ vars.OC_SERVER }}
+          oc_token: ${{ secrets.oc_token }}
+          commands: |
+            set -euo pipefail
+            holder=$(oc get lease address-change-restore-environment --ignore-not-found -o 'jsonpath={.spec.holderIdentity}')
+            if [ -n "$holder" ] && [ "$holder" != "${{ github.run_id }}" ]; then
+              echo 'Environment recovery holds the maintenance lock; deployment blocked.' >&2
+              exit 1
+            fi
       - uses: bcgov/action-deployer-openshift@e2d60eb9cacceb89c3b97d8dcf0a2c460eea5eab # v4.2.3
         id: deploy
         with:
           file: common/openshift.init.yml
-          oc_namespace: ${{ vars.OC_NAMESPACE }}
+          oc_namespace: ${{ inputs.namespace || vars.OC_NAMESPACE }}
           oc_login_attempts: 7
           oc_server: ${{ vars.oc_server }}
           oc_token: ${{ secrets.oc_token }}
@@ -61,7 +111,7 @@ jobs:
         if: inputs.environment == 'test' || inputs.environment == 'prod'
         uses: bcgov/action-oc-runner@111868d1fc50db0a40417ba321d865ef5c931bbd # v1.7.0
         with:
-          oc_namespace: ${{ vars.OC_NAMESPACE }}
+          oc_namespace: ${{ inputs.namespace || vars.OC_NAMESPACE }}
           login_attempts: 7
           oc_server: ${{ vars.oc_server }}
           oc_token: ${{ secrets.oc_token }}
@@ -103,7 +153,7 @@ jobs:
           DB_PASSWORD: ${{ secrets.db_password }}
         with:
           file: common/openshift.database-init.yml
-          oc_namespace: ${{ vars.OC_NAMESPACE }}
+          oc_namespace: ${{ inputs.namespace || vars.OC_NAMESPACE }}
           oc_login_attempts: 7
           oc_server: ${{ vars.oc_server }}
           oc_token: ${{ secrets.oc_token }}
@@ -118,7 +168,7 @@ jobs:
       - name: Reset disposable database if migrations changed
         uses: bcgov/action-oc-runner@111868d1fc50db0a40417ba321d865ef5c931bbd # v1.7.0
         with:
-          oc_namespace: ${{ vars.OC_NAMESPACE }}
+          oc_namespace: ${{ inputs.namespace || vars.OC_NAMESPACE }}
           login_attempts: 7
           oc_server: ${{ vars.oc_server }}
           oc_token: ${{ secrets.oc_token }}
@@ -136,7 +186,7 @@ jobs:
       - uses: bcgov/action-deployer-openshift@e2d60eb9cacceb89c3b97d8dcf0a2c460eea5eab # v4.2.3
         with:
           file: common/openshift.database.yml
-          oc_namespace: ${{ vars.OC_NAMESPACE }}
+          oc_namespace: ${{ inputs.namespace || vars.OC_NAMESPACE }}
           oc_login_attempts: 7
           oc_server: ${{ vars.oc_server }}
           oc_token: ${{ secrets.oc_token }}
@@ -147,7 +197,7 @@ jobs:
       - name: Record migrations hash
         uses: bcgov/action-oc-runner@111868d1fc50db0a40417ba321d865ef5c931bbd # v1.7.0
         with:
-          oc_namespace: ${{ vars.OC_NAMESPACE }}
+          oc_namespace: ${{ inputs.namespace || vars.OC_NAMESPACE }}
           login_attempts: 7
           oc_server: ${{ vars.oc_server }}
           oc_token: ${{ secrets.oc_token }}
@@ -175,6 +225,7 @@ jobs:
             file: backend/openshift.deploy.yml
             parameters: >-
               -p IMAGE_TAG="${{ inputs.tag }}"
+              -p DOMAIN="${{ vars.OC_DOMAIN || 'apps.gold.devops.gov.bc.ca' }}"
               -p DB_HOST="${{ (inputs.environment == 'test' || inputs.environment == 'prod') && 'address-change-db-patroni' || format('{0}-{1}-database', github.event.repository.name, inputs.target) }}"
               -p DB_NAME="${{ (inputs.environment == 'test' || inputs.environment == 'prod') && 'address_change' || 'app' }}"
               -p DB_RUNTIME_SECRET="${{ (inputs.environment == 'test' || inputs.environment == 'prod') && 'address-change-db-runtime' || format('{0}-{1}-database', github.event.repository.name, inputs.target) }}"
@@ -184,22 +235,26 @@ jobs:
               -p DB_PASSWORD_KEY="${{ (inputs.environment == 'test' || inputs.environment == 'prod') && 'password' || 'database-password' }}"
               -p DB_SSLMODE="${{ (inputs.environment == 'test' || inputs.environment == 'prod') && 'require' || 'disable' }}"
               -p DB_CLIENT="${{ (inputs.environment == 'test' || inputs.environment == 'prod') && 'address-change' || 'disposable' }}"
-              -p VAULT_ROLE="${{ inputs.environment == 'prod' && 'b5cfc6-prod' || 'b5cfc6-nonprod' }}"
-              -p VAULT_S3_PATH="${{ inputs.environment == 'prod' && 'b5cfc6-prod' || 'b5cfc6-nonprod' }}/data/address-change-api-${{ inputs.environment || 'dev' }}/address-change-s3"
-              -p VAULT_APP_PATH="${{ inputs.environment == 'prod' && 'b5cfc6-prod' || 'b5cfc6-nonprod' }}/data/address-change-api-${{ inputs.environment || 'dev' }}/address-change-app"
-              -p VAULT_DB_PATH="${{ inputs.environment == 'prod' && 'b5cfc6-prod' || 'b5cfc6-nonprod' }}/data/address-change-api-${{ inputs.environment || 'dev' }}/address-change-db"
+              -p VAULT_ROLE="${{ needs.init.outputs.VAULT_ROLE }}"
+              -p VAULT_S3_PATH="${{ needs.init.outputs.VAULT_APP_S3_PATH }}"
+              -p VAULT_APP_PATH="${{ needs.init.outputs.VAULT_APP_PATH }}"
+              -p VAULT_DB_PATH="${{ needs.init.outputs.VAULT_DATABASE_PATH }}"
+              -p VAULT_SERVICE_ACCOUNT="${{ needs.init.outputs.VAULT_SERVICE_ACCOUNT }}"
+              -p VAULT_NAMESPACE="${{ needs.init.outputs.VAULT_NAMESPACE }}"
+              -p VAULT_AUTH_PATH="${{ needs.init.outputs.VAULT_AUTH_PATH }}"
               -p VAULT_DATABASE_ENABLED="${{ (inputs.environment == 'test' || inputs.environment == 'prod') && 'true' || 'false' }}"
               -p OIDC_ISSUER="${{ vars.OIDC_ISSUER }}"
               -p OIDC_AUDIENCE="${{ vars.OIDC_AUDIENCE }}"
               -p OIDC_JWKS_URI="${{ vars.OIDC_JWKS_URI }}"
               -p OIDC_SUBMISSION_SCOPE="${{ vars.OIDC_SUBMISSION_SCOPE }}"
               -p ENCRYPTION_KEY_ID="${{ vars.ENCRYPTION_KEY_ID }}"
-              -p FLAT_FILE_JOB_SUSPEND="${{ vars.FLAT_FILE_JOB_SUSPEND || 'true' }}"
+              -p FLAT_FILE_JOB_SUSPEND="${{ inputs.force_suspend_jobs && 'true' || vars.FLAT_FILE_JOB_SUSPEND || 'true' }}"
               -p ALLOW_DATA_RESET="${{ inputs.environment != 'prod' && 'true' || 'false' }}"
           - name: frontend
             file: frontend/openshift.deploy.yml
             parameters: >-
               -p IMAGE_TAG="${{ inputs.tag }}"
+              -p DOMAIN="${{ vars.OC_DOMAIN || 'apps.gold.devops.gov.bc.ca' }}"
               -p OIDC_AUTHORITY="${{ vars.OIDC_ISSUER }}"
               -p OIDC_CLIENT_ID="${{ vars.OIDC_AUDIENCE }}"
               -p OIDC_SCOPE="openid profile email ${{ vars.OIDC_SUBMISSION_SCOPE }}"
@@ -211,7 +266,7 @@ jobs:
         id: deploy
         with:
           file: ${{ matrix.file }}
-          oc_namespace: ${{ vars.OC_NAMESPACE }}
+          oc_namespace: ${{ inputs.namespace || vars.OC_NAMESPACE }}
           oc_login_attempts: 7
           oc_server: ${{ vars.oc_server }}
           oc_token: ${{ secrets.oc_token }}

@@ -2,7 +2,7 @@ apiVersion: v2
 name: address-change-db-backup
 description: Nightly Address Change PostgreSQL backups and isolated restore verification.
 type: application
-version: 0.4.0
+version: 0.5.0
 appVersion: "2.13.1"
 dependencies:
   - name: backup-storage

@@ -1,0 +1,215 @@
+name: Restore environment
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: GitHub environment supplying configuration and approvals
+        type: choice
+        options: [test, prod]
+        required: true
+      namespace:
+        description: Destination namespace (blank uses the environment's OC_NAMESPACE)
+        type: string
+        default: ""
+      deployment_target:
+        description: Application name/route suffix (blank uses test/prod; use a distinct suffix for a parallel recovery)
+        type: string
+        default: ""
+      image_tag:
+        description: Existing backend/frontend/migrations image tag to deploy
+        type: string
+        required: true
+      recovery_archive:
+        description: Exact S3 archive filename (blank pins latest BEFORE teardown)
+        type: string
+        default: ""
+      confirm_namespace:
+        description: DESTRUCTIVE - type the exact namespace whose Address Change resources and PVCs will be erased
+        type: string
+        required: true
+      resume_scheduled_jobs:
+        description: Enable flat-file deliveries after successful restore and backup verification
+        type: boolean
+        default: false
+
+permissions: {}
+
+# Deliberately different from the database child's group. A Kubernetes
+# maintenance Lease also blocks other app/database runs in the destination.
+concurrency:
+  group: address-change-restore-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 2
+    steps:
+      - name: Validate invocation
+        shell: bash
+        env:
+          TARGET_ENV: ${{ inputs.environment }}
+          IMAGE_TAG: ${{ inputs.image_tag }}
+          ARCHIVE: ${{ inputs.recovery_archive }}
+        run: |
+          set -euo pipefail
+          [[ "$TARGET_ENV" == test || "$TARGET_ENV" == prod ]]
+          [[ "$IMAGE_TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]
+          [[ -z "$ARCHIVE" || "$ARCHIVE" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*[.]sql[.]gz$ ]]
+
+  rebuild:
+    needs: [validate]
+    environment: ${{ inputs.environment }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 240
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      namespace: ${{ steps.destination.outputs.namespace }}
+      target: ${{ steps.destination.outputs.target }}
+      archive: ${{ steps.archive.outputs.archive }}
+    env:
+      TARGET_ENV: ${{ inputs.environment }}
+      OC_NAMESPACE: ${{ inputs.namespace || vars.OC_NAMESPACE }}
+      OC_SERVER: ${{ vars.OC_SERVER }}
+      DEPLOYMENT_TARGET: ${{ inputs.deployment_target || inputs.environment }}
+      IMAGE_TAG: ${{ inputs.image_tag }}
+      CONFIRM_NAMESPACE: ${{ inputs.confirm_namespace }}
+      S3_ENDPOINT: ${{ vars.S3_ENDPOINT }}
+      S3_BUCKET: ${{ vars.S3_BUCKET }}
+      S3_PREFIX: ${{ vars.S3_PREFIX }}
+      S3_REGION: ${{ vars.S3_REGION }}
+      VAULT_ROLE: ${{ vars.VAULT_ROLE }}
+      VAULT_SERVICE_ACCOUNT: ${{ vars.VAULT_SERVICE_ACCOUNT }}
+      VAULT_DATABASE_PATH: ${{ vars.VAULT_DATABASE_PATH }}
+      VAULT_APP_PATH: ${{ vars.VAULT_APP_PATH }}
+      VAULT_S3_PATH: ${{ vars.VAULT_S3_PATH }}
+      VAULT_APP_S3_PATH: ${{ vars.VAULT_APP_S3_PATH }}
+      VAULT_NAMESPACE: ${{ vars.VAULT_NAMESPACE }}
+      VAULT_AUTH_PATH: ${{ vars.VAULT_AUTH_PATH }}
+      OIDC_ISSUER: ${{ vars.OIDC_ISSUER }}
+      OIDC_AUDIENCE: ${{ vars.OIDC_AUDIENCE }}
+      OIDC_JWKS_URI: ${{ vars.OIDC_JWKS_URI }}
+      OIDC_SUBMISSION_SCOPE: ${{ vars.OIDC_SUBMISSION_SCOPE }}
+      ENCRYPTION_KEY_ID: ${{ vars.ENCRYPTION_KEY_ID }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Confirm destination before using deployment credentials
+        id: destination
+        run: python3 .github/scripts/restore-environment.py validate
+      - uses: ./.github/actions/setup-database-tools
+      - name: Check all selected application images before teardown
+        shell: bash
+        run: |
+          set -euo pipefail
+          for variable in OIDC_ISSUER OIDC_AUDIENCE OIDC_JWKS_URI OIDC_SUBMISSION_SCOPE ENCRYPTION_KEY_ID; do
+            if [[ -z "${!variable}" ]]; then
+              echo "::error::Required application variable is missing: $variable"
+              exit 1
+            fi
+          done
+          for component in migrations backend frontend; do
+            docker buildx imagetools inspect "ghcr.io/$GITHUB_REPOSITORY/$component:$IMAGE_TAG" >/dev/null
+          done
+      - name: Validate Vault access and download/check the selected archive
+        id: archive
+        env:
+          OC_TOKEN: ${{ secrets.OC_TOKEN }}
+          OPERATION: inspect-backup
+          VALIDATE_ENVIRONMENT: "true"
+          RECOVERY_ARCHIVE: ${{ inputs.recovery_archive }}
+        run: bash .github/scripts/address-change-database.sh
+      - name: Acquire maintenance lock, show scope, and destroy owned resources
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/restore-environment.py teardown
+      - name: Provision, bootstrap, and restore the pinned archive
+        shell: bash
+        env:
+          OC_TOKEN: ${{ secrets.OC_TOKEN }}
+          RECOVERY_ARCHIVE: ${{ steps.archive.outputs.archive }}
+          RECOVERY_DATABASE: address_change
+          RECOVERY_MODE: existing-empty
+        run: |
+          set -euo pipefail
+          OPERATION=provision-patroni bash .github/scripts/address-change-database.sh
+          OPERATION=bootstrap bash .github/scripts/address-change-database.sh
+          OPERATION=recover bash .github/scripts/address-change-database.sh
+
+  application:
+    needs: [rebuild]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/reusable-deploy.yml
+    with:
+      environment: ${{ inputs.environment }}
+      namespace: ${{ needs.rebuild.outputs.namespace }}
+      target: ${{ needs.rebuild.outputs.target }}
+      tag: ${{ inputs.image_tag }}
+      force_suspend_jobs: true
+    secrets:
+      oc_token: ${{ secrets.OC_TOKEN }}
+
+  backup:
+    needs: [rebuild, application]
+    environment: ${{ inputs.environment }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      TARGET_ENV: ${{ inputs.environment }}
+      OC_NAMESPACE: ${{ needs.rebuild.outputs.namespace }}
+      OC_SERVER: ${{ vars.OC_SERVER }}
+      DEPLOYMENT_TARGET: ${{ needs.rebuild.outputs.target }}
+      IMAGE_TAG: ${{ inputs.image_tag }}
+      CONFIRM_NAMESPACE: ${{ inputs.confirm_namespace }}
+      S3_ENDPOINT: ${{ vars.S3_ENDPOINT }}
+      S3_BUCKET: ${{ vars.S3_BUCKET }}
+      S3_PREFIX: ${{ vars.S3_PREFIX }}
+      S3_REGION: ${{ vars.S3_REGION }}
+      VAULT_ROLE: ${{ vars.VAULT_ROLE }}
+      VAULT_SERVICE_ACCOUNT: ${{ vars.VAULT_SERVICE_ACCOUNT }}
+      VAULT_DATABASE_PATH: ${{ vars.VAULT_DATABASE_PATH }}
+      VAULT_APP_PATH: ${{ vars.VAULT_APP_PATH }}
+      VAULT_S3_PATH: ${{ vars.VAULT_S3_PATH }}
+      VAULT_APP_S3_PATH: ${{ vars.VAULT_APP_S3_PATH }}
+      VAULT_NAMESPACE: ${{ vars.VAULT_NAMESPACE }}
+      VAULT_AUTH_PATH: ${{ vars.VAULT_AUTH_PATH }}
+      RESUME_SCHEDULED_JOBS: ${{ inputs.resume_scheduled_jobs }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-database-tools
+      - name: Deploy the backup service after application/Flyway success
+        env:
+          OC_TOKEN: ${{ secrets.OC_TOKEN }}
+          OPERATION: deploy-backup
+        run: bash .github/scripts/address-change-database.sh
+      - name: Verify application rollouts, new backup, and restore verification
+        run: python3 .github/scripts/restore-environment.py finish
+
+  result:
+    if: always()
+    needs: [validate, rebuild, application, backup]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 2
+    steps:
+      - name: Summarize recovery
+        shell: bash
+        env:
+          RESULT: ${{ needs.backup.result }}
+          NAMESPACE: ${{ needs.rebuild.outputs.namespace }}
+          ARCHIVE: ${{ needs.rebuild.outputs.archive }}
+        run: |
+          set -euo pipefail
+          printf 'Destination: %s\nPinned archive: %s\nResult: %s\n' "$NAMESPACE" "$ARCHIVE" "$RESULT" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$RESULT" != success ]]; then
+            echo 'Recovery did not finish. If teardown started, the maintenance Lease is intentionally retained. Review the failure before retrying or releasing it.' >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi

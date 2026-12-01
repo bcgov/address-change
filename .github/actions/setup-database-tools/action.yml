@@ -1,0 +1,19 @@
+name: Install database operations clients
+description: Install Helm and OpenShift clients for database and environment recovery
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        set -euo pipefail
+        cd "$RUNNER_TEMP"
+        helm_archive=helm-v4.3.1-linux-amd64.tar.gz
+        curl -fsSLO "https://get.helm.sh/$helm_archive"
+        curl -fsSLO "https://get.helm.sh/$helm_archive.sha256sum"
+        sha256sum --check "$helm_archive.sha256sum"
+        tar -xzf "$helm_archive" linux-amd64/helm
+        install -m 755 linux-amd64/helm "$RUNNER_TEMP/helm"
+        curl -fsSL https://mirror.openshift.com/pub/openshift-v4/clients/ocp/stable/openshift-client-linux.tar.gz |
+          tar -xz -C "$RUNNER_TEMP" oc
+        echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+        echo "KUBECONFIG=$RUNNER_TEMP/address-change-operations-kubeconfig" >> "$GITHUB_ENV"

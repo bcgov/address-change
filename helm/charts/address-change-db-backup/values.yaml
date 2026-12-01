@@ -6,6 +6,9 @@ vault:
   serviceAccountName: b5cfc6-vault
   databasePath: ""
   s3Path: ""
+  # Used only by the optional full-environment preflight inspection.
+  appPath: ""
+  appS3Path: ""
 
 database:
   host: address-change-db-patroni
@@ -55,6 +58,8 @@ s3:
 # Render a one-shot Job with --show-only templates/recovery-job.yaml.
 recovery:
   enabled: false
+  standaloneScripts: false
+  attempt: ""
   # new-database preserves the original target; existing-empty is for fresh bootstrap.
   mode: new-database
   database: ""
@@ -62,6 +67,10 @@ recovery:
   migrationRole: address_change_migration
   runtimeRole: address_change_runtime
   activeDeadlineSeconds: 3600
+
+archiveCheck:
+  enabled: false
+  validateEnvironment: false
 
 backup-storage:
   enabled: true

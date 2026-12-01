@@ -4,6 +4,11 @@ This repository owns the TEST/PROD database charts and the manual/reusable
 **Address Change database operations** workflow. DEV/PR previews continue to use
 the disposable PostgreSQL templates in `common/`.
 
+For destructive teardown and full application/database rebuild, use
+**Restore environment** and the self-contained [environment restore runbook](RESTORE-ENVIRONMENT.md).
+It checks and pins the archive before teardown, restores before Flyway, and
+deploys/verifies backups last. It requires explicit namespace confirmation.
+
 | Component | Source | Helm release |
 | --- | --- | --- |
 | Patroni PostgreSQL cluster | `helm/charts/patroni` | `address-change-db` |
@@ -42,6 +47,9 @@ a link here. Merge that removal after the destination is ready.
 
 Use **Settings → Secrets and variables → Actions**, including environment settings.
 
+The [environment restore guide](RESTORE-ENVIRONMENT.md) lists additional Vault
+binding and route overrides shared by the database and application workflows.
+
 | Setting | Type | Scope and purpose |
 | --- | --- | --- |
 | `OC_TOKEN` | Secret | Existing repository or environment deployment credential; must have database operations permissions in the target namespace |
@@ -64,6 +72,10 @@ has those permissions. Do not copy runtime credentials into GitHub.
 Open **Actions → Address Change database operations → Run workflow** and choose
 TEST or PROD. Review the selected branch and environment before starting.
 
+The destructive parent workflow is **Restore environment**, not an operation in
+this menu. It reuses this workflow's database script and the existing reusable
+application deployment. Its [runbook](RESTORE-ENVIRONMENT.md) includes failure/retry steps.
+
 | Operation | When to use |
 | --- | --- |
 | `provision-patroni` | Install a new cluster; fails when the release already exists |
@@ -71,13 +83,13 @@ TEST or PROD. Review the selected branch and environment before starting.
 | `bootstrap` | Create/reconcile the application database, schema, and roles |
 | `deploy-backup` | Install/upgrade the S3 backup deployment and reconcile the backup role |
 | `recover` | Restore into an unused database (`new-database`, default) or the empty bootstrapped application database (`existing-empty`); blank archive selects the latest |
+| `inspect-backup` | Download/check an exact or latest archive without restoring it; reusable output `archive` identifies the selected filename |
 
 For a new environment: prepare Vault credentials, run `provision-patroni`, then
 `bootstrap`, redeploy the application to run Flyway, and run `deploy-backup`.
 Create a new backup after Flyway has created the tables, then verify that archive.
 
-For disaster recovery, use a different order: provision, bootstrap, install the
-backup/recovery scripts and pause the backup scheduler, then recover a selected
+For disaster recovery, use a different order: provision, bootstrap, then recover a selected
 known-good archive with `recovery_mode=existing-empty` into `address_change`.
 Keep applications and Flyway stopped until recovery succeeds. Then deploy the
 application and resume backups. See the recovery runbook's full-environment
@@ -142,8 +154,9 @@ and environment settings use the caller's repository context.
 
 | Input | Required | Values/default |
 | --- | --- | --- |
-| `operation` | Yes | `provision-patroni`, `configure-patroni`, `bootstrap`, `deploy-backup`, `recover` |
+| `operation` | Yes | `provision-patroni`, `configure-patroni`, `bootstrap`, `deploy-backup`, `recover`, `inspect-backup` |
 | `environment` | Yes | `test`, `prod` |
+| `namespace` | No | Destination override; blank uses environment `OC_NAMESPACE` |
 | `recovery_database` | For `recover` | Target name |
 | `recovery_mode` | No | `new-database` (default), `existing-empty` |
 | `recovery_archive` | No | Exact archive filename; blank selects latest |
@@ -152,6 +165,11 @@ Reusable inputs are strings, so a validation job rejects invalid environments,
 operations, recovery modes, and missing recovery targets **before** the deployment
 job selects an environment or uses credentials. Helm and PostgreSQL perform the
 target-specific checks described in the recovery runbook.
+
+Scripted recovery and inspection create their own temporary scripts ConfigMap;
+they do not require a running backup deployment. Shared database/app workflows
+refuse another restore run's maintenance Lease. See the environment runbook for
+binding overrides and lock recovery.
 
 Pass `OC_TOKEN` explicitly as shown, even when it is stored only in the target
 environment. The child binds its deployment job to the selected environment,
@@ -189,11 +207,13 @@ python3 helm/charts/patroni/tests/test_chart.py
 python3 helm/charts/address-change-db-backup/tests/test_chart.py
 python3 helm/charts/address-change-db-permissions/tests/test_vault.py
 python3 helm/tests/test_database_workflow.py
+python3 helm/tests/test_restore_environment.py
 
 # Isolated PostgreSQL 18 Docker test using synthetic data; requires the test image.
 RUN_POSTGRES_RECOVERY_TESTS=1 python3 helm/charts/address-change-db-backup/tests/test_recovery_postgres.py
 
 bash -n .github/scripts/address-change-database.sh
+bash -n .github/scripts/address-change-context.sh
 bash -n helm/charts/address-change-db-backup/files/s3-operations.sh
 ```
 

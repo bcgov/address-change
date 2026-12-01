@@ -31,7 +31,38 @@ latest_archive() {
   printf '%s\n' "$object"
 }
 
+
+extract_database_dump() {
+  gzip -dc "$1" | awk '
+      !started && $0 == "-- PostgreSQL database dump" { started=1 }
+      !started || finished { next }
+      in_copy {
+        print
+        if ($0 == "\\.") in_copy=0
+        next
+      }
+      $0 == "-- PostgreSQL database cluster dump" { finished=1; next }
+      /^COPY .* FROM stdin;$/ { in_copy=1 }
+      { print }
+      END { if (!started) exit 1 }
+    '
+}
+
 case "${1:-}" in
+  inspect)
+    object=${RECOVERY_OBJECT:-}
+    [[ -n "$object" ]] || object=$(latest_archive)
+    if [[ ! "$object" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*[.]sql[.]gz$ ]]; then
+      echo 'Invalid archive filename' >&2; exit 1
+    fi
+    s3 cp "$remote/$object" "$work/archive.sql.gz"
+    gzip -t "$work/archive.sql.gz"
+    extract_database_dump "$work/archive.sql.gz" > "$work/database.sql"
+    if ! grep -Eq '^CREATE TABLE ("address_change"|address_change)[.]' "$work/database.sql"; then
+      echo 'Archive has no Address Change table definitions; refusing environment reset' >&2; exit 1
+    fi
+    printf 'ARCHIVE_SELECTED=%s\n' "$object"
+    ;;
   backup)
     export PGUSER="$DATABASE_USER" PGPASSWORD="$DATABASE_PASSWORD"
     archive="$work/$(date -u +%Y-%m-%dT%H-%M-%S)-$(basename "$work").sql.gz"
@@ -70,19 +101,7 @@ case "${1:-}" in
     echo "Selected archive: $remote/$object"
     s3 cp "$remote/$object" "$work/backup.sql.gz"
     # Older archives append a separate pg_dumpall section after the database dump.
-    gzip -dc "$work/backup.sql.gz" | awk '
-      !started && $0 == "-- PostgreSQL database dump" { started=1 }
-      !started || finished { next }
-      in_copy {
-        print
-        if ($0 == "\\.") in_copy=0
-        next
-      }
-      $0 == "-- PostgreSQL database cluster dump" { finished=1; next }
-      /^COPY .* FROM stdin;$/ { in_copy=1 }
-      { print }
-      END { if (!started) exit 1 }
-    ' > "$work/database.sql"
+    extract_database_dump "$work/backup.sql.gz" > "$work/database.sql"
     psql -X -d postgres -v ON_ERROR_STOP=1 -v target="$RECOVERY_DATABASE" \
       -v create_target="$([[ "$mode" == new-database ]] && echo true || echo false)" \
       -v owner="$MIGRATION_ROLE" -v runtime="$RUNTIME_ROLE" <<'SQL'
@@ -114,5 +133,5 @@ SQL
       }
     echo "Restored $object into $RECOVERY_DATABASE"
     ;;
-  *) echo 'Usage: s3-operations.sh backup|verify|restore' >&2; exit 2 ;;
+  *) echo 'Usage: s3-operations.sh inspect|backup|verify|restore' >&2; exit 2 ;;
 esac
