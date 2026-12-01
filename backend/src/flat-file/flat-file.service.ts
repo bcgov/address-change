@@ -21,6 +21,8 @@ import { S3Transport } from './s3.transport'
 import { SftpTransport } from './sftp.transport'
 
 export const FLAT_FILE_ACTOR = 'flat-file-job'
+// Serializes flat-file generation/delivery with the retention purge.
+export const FLAT_FILE_DATA_LOCK = 'address-change:flat-file-data'
 
 export type BatchResult = {
   partnerCode: string
@@ -77,6 +79,10 @@ export class FlatFileService {
   ) {}
 
   async generateAll(now = new Date()): Promise<BatchResult[]> {
+    return this.prisma.withAdvisoryLock(FLAT_FILE_DATA_LOCK, () => this.generateAllLocked(now))
+  }
+
+  private async generateAllLocked(now: Date): Promise<BatchResult[]> {
     const partners = await this.prisma.partnerSystem.findMany({
       where: { active: true, deliveryMode: 'FLAT_FILE' },
       orderBy: { partnerCode: 'asc' },
@@ -371,9 +377,14 @@ export class FlatFileService {
     if (operations.length === 0) return null
 
     const sequenceRows = await tx.$queryRaw<{ sequence: number }[]>`
-      SELECT COALESCE(MAX(batch_sequence), 0) + 1 AS sequence
-      FROM address_change.flat_file_batch
-      WHERE partner_id = ${partner.partnerId}::uuid AND file_date = ${fileDate}::date`
+      INSERT INTO address_change.flat_file_sequence (partner_id, file_date, last_sequence, updated_at, updated_by)
+      VALUES (${partner.partnerId}::uuid, ${fileDate}::date, 1, ${now}, ${FLAT_FILE_ACTOR})
+      ON CONFLICT (partner_id, file_date)
+      DO UPDATE SET
+        last_sequence = address_change.flat_file_sequence.last_sequence + 1,
+        updated_at = EXCLUDED.updated_at,
+        updated_by = EXCLUDED.updated_by
+      RETURNING last_sequence AS sequence`
     const batchSequence = sequenceRows[0]?.sequence ?? 1
     const fileName = flatFileName(partner.partnerName, now, batchSequence)
 
@@ -457,6 +468,10 @@ export class FlatFileService {
   }
 
   async transferPending(): Promise<TransferResult[]> {
+    return this.prisma.withAdvisoryLock(FLAT_FILE_DATA_LOCK, () => this.transferPendingLocked())
+  }
+
+  private async transferPendingLocked(): Promise<TransferResult[]> {
     // TRANSFERRING is included so a batch orphaned by a crash is retried once its lease expires.
     const batches = await this.prisma.flatFileBatch.findMany({
       where: {

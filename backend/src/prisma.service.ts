@@ -65,6 +65,29 @@ class PrismaService extends PrismaClientWithLogs implements OnModuleInit, OnModu
   async onModuleDestroy() {
     await this.$disconnect()
   }
+
+  /** Runs `work` while an open transaction on a dedicated connection holds an advisory lock. */
+  async withAdvisoryLock<T>(key: string, work: () => Promise<T>): Promise<T> {
+    const client = await this.pool.connect()
+    try {
+      // A transaction-scoped lock stays pinned to one server session, including behind transaction-mode PgBouncer.
+      // Keep this session out of idle-in-transaction timeout while whole-job work may run for several minutes.
+      await client.query('SET idle_in_transaction_session_timeout = 0')
+      await client.query('BEGIN')
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [key])
+      let result: T
+      try {
+        result = await work()
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => undefined)
+        throw err
+      }
+      await client.query('COMMIT')
+      return result
+    } finally {
+      client.release(true)
+    }
+  }
 }
 
 export { PrismaService }
