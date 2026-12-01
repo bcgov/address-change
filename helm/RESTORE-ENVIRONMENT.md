@@ -33,6 +33,8 @@ where the damaged database must survive for investigation.
    `address-change-db-backup-verification-pvc` archives before removing those
    claims manually. The workflow refuses teardown while either claim exists,
    even if an S3 backup is available; one archive does not preserve that history.
+   This also applies to WAL-G backup PVCs (including renamed claims) and any other
+   owned PVC outside the standard numbered Patroni data-claim names.
 8. Review replacement Patroni Helm configuration, especially storage and resource
    requirements. A checked-in `patroni_values_file` can override chart defaults.
    Before deletion, the rendered StatefulSet's data volume must be at least every
@@ -102,7 +104,12 @@ ConfigMaps, DCS Endpoints, and PVC names. The workflow refuses another Address C
 active/pending Address Change Jobs, or unrelated pods using selected PVCs. UID-based
 owner references include CronJob-generated Jobs and pods even when they have no
 application labels, including Jobs created before this workflow existed.
+Older recovery Jobs with labelled pods but unlabelled Job metadata are included
+through the pods' owner UIDs, so active/pending recoveries also block teardown.
 Legacy backup/verification claims are a blocking condition, not deletion targets.
+Only `storage-volume-address-change-db-patroni-<number>` data PVCs may be deleted;
+all other owned PVCs must be preserved and removed manually first, including
+WAL-G backup history.
 
 The Namespace, Vault service account, platform ConfigMaps, unrelated workloads,
 and cluster-scoped PersistentVolumes are retained. Helm removes its own managed

@@ -124,11 +124,19 @@ class Restore:
         selected = [item for item in items if self.owned(item)]
         while True:
             uids = {item['metadata']['uid'] for item in selected if item['metadata'].get('uid')}
+            # Earlier recovery charts labelled pods but not their parent Job.
+            # Include only UID-matched Job parents so the active-Job refusal
+            # check protects those recoveries and teardown removes the controller.
+            parent_jobs = {ref['uid'] for item in selected if item['kind'] == 'Pod'
+                           for ref in item['metadata'].get('ownerReferences', [])
+                           if ref.get('kind') == 'Job' and ref.get('uid')}
             children = [item for item in items if item not in selected and any(
                 ref.get('uid') in uids for ref in item['metadata'].get('ownerReferences', []))]
-            if not children:
+            parents = [item for item in items if item not in selected and item not in children
+                       and item['kind'] == 'Job' and item['metadata'].get('uid') in parent_jobs]
+            if not children and not parents:
                 return selected
-            selected.extend(children)
+            selected.extend(children + parents)
 
     def replacement_plan(self):
         try:
@@ -169,12 +177,15 @@ class Restore:
         if any(item['kind'] == 'PersistentVolumeClaim' and item['metadata']['name'] in LEGACY_BACKUP_CLAIMS
                for item in items):
             raise ValueError('Preserve legacy backup/verification PVC archives and remove those claims manually before reset')
+        owned = self.select_owned(items)
+        if any(item['kind'] == 'PersistentVolumeClaim' and not re.fullmatch(
+                r'storage-volume-address-change-db-patroni-[0-9]+', item['metadata']['name']) for item in owned):
+            raise ValueError('Preserve and manually remove owned PVCs outside standard Patroni data claims before reset (including WAL-G backups)')
         self.validate_replacement_storage(items)
         for item in items:
             app = item['metadata'].get('labels', {}).get('app', '')
             if app.startswith('address-change-') and app != f'address-change-{self.target}':
                 raise ValueError('Another Address Change target is present; check deployment_target')
-        owned = self.select_owned(items)
         claims = {x['metadata']['name'] for x in owned if x['kind'] == 'PersistentVolumeClaim'}
         for item in items:
             if item['kind'] == 'Pod' and item not in owned:

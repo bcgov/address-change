@@ -163,6 +163,31 @@ class RestoreEnvironmentTests(unittest.TestCase):
             runner.teardown()
         self.assertFalse(any(c[0] == 'delete' for c in runner.calls))
 
+    def test_labelled_recovery_pods_protect_unlabelled_parent_jobs(self):
+        for status in ({'active': 1}, {}):
+            job = resource('Job', 'legacy-recovery', status=status)
+            job['metadata']['uid'] = 'recovery-job-uid'
+            pod = resource('Pod', 'legacy-recovery-pod',
+                           {'app.kubernetes.io/instance': 'address-change-db-backup'})
+            pod['metadata']['ownerReferences'] = [{'kind': 'Job', 'name': 'legacy-recovery',
+                                                   'uid': 'recovery-job-uid', 'controller': True}]
+            runner = FakeRestore([job, pod])
+            self.assertIn(job, runner.inventory_owned())
+            with patch.object(module, 'run', side_effect=self.helm), self.assertRaisesRegex(ValueError, 'Job is still active/pending'):
+                runner.teardown()
+            self.assertFalse(any(c[0] in ('delete', 'patch') for c in runner.calls))
+            # A stale UID must not claim a different Job with the same name.
+            pod['metadata']['ownerReferences'][0]['uid'] = 'old-recovery-job'
+            self.assertNotIn(job, FakeRestore([job, pod]).inventory_owned())
+        job['status'] = {'conditions': [{'type': 'Complete', 'status': 'True'}]}
+        pod['metadata']['ownerReferences'][0]['uid'] = 'recovery-job-uid'
+        runner = FakeRestore([job, pod])
+        with patch.object(module, 'run', side_effect=self.helm):
+            runner.teardown()
+        self.assertEqual(runner.items, [])
+        self.assertIn(('delete', 'Job/legacy-recovery', '--ignore-not-found', '--cascade=foreground',
+                       '--wait=true', '--timeout=10m'), runner.calls)
+
     def test_new_empty_namespace_is_supported(self):
         with patch.dict(os.environ, dict(OC_NAMESPACE='b5cfc6-recovery', CONFIRM_NAMESPACE='b5cfc6-recovery',
                                         DEPLOYMENT_TARGET='test-recovery')):
@@ -184,6 +209,31 @@ class RestoreEnvironmentTests(unittest.TestCase):
                 runner.teardown()
             self.assertFalse(any(c[0] in ('delete', 'patch') for c in runner.calls))
             self.assertFalse(any(c.args[0][0] == 'helm' for c in commands.call_args_list))
+
+    def test_walg_and_other_owned_non_data_claims_are_preserved(self):
+        claims = []
+        for override in ('', 'renamed-patroni'):
+            args = ['helm', 'template', 'address-change-db', 'helm/charts/patroni',
+                    '--set', 'vault.enabled=true', '--set', 'vault.role=fixture',
+                    '--set', 'vault.databasePath=fixture/data/db', '--set', 'walG.enabled=true',
+                    '--set', 'walG.storage=pvc', '--show-only', 'templates/pvc-backups.yaml']
+            if override:
+                args += ['--set', f'fullnameOverride={override}']
+            rendered = subprocess.run(args, cwd=ROOT, text=True, capture_output=True, check=True)
+            claims.append(yaml.safe_load(rendered.stdout))
+        custom = resource('PersistentVolumeClaim', 'other-owned-backup')
+        custom['metadata']['annotations'] = {'meta.helm.sh/release-name': 'address-change-db',
+                                              'meta.helm.sh/release-namespace': 'b5cfc6-test'}
+        claims.append(custom)
+        for claim in claims:
+            with self.subTest(name=claim['metadata']['name']):
+                runner = FakeRestore([claim])
+                with patch.object(module, 'run', side_effect=self.helm) as commands, \
+                        self.assertRaisesRegex(ValueError, 'outside standard Patroni data claims'):
+                    runner.teardown()
+                self.assertFalse(any(c[0] in ('delete', 'patch') for c in runner.calls))
+                self.assertFalse(any(c.args[0][0] == 'helm' for c in commands.call_args_list))
+                self.assertEqual(runner.items, [claim])
 
     def test_reviewed_replacement_must_cover_actual_capacity_and_pending_expansion(self):
         for request, capacity in [('1Gi', '2Gi'), ('2Gi', '1Gi')]:
