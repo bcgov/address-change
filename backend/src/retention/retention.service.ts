@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common'
 import { FLAT_FILE_DATA_LOCK } from '../flat-file/flat-file.service'
 import { S3Transport } from '../flat-file/s3.transport'
 import { PrismaService } from '../prisma.service'
+import type { Prisma } from '../../generated/prisma/client.js'
 
 export const RETENTION_ACTOR = 'retention-job'
 const DEFAULT_RETENTION_DAYS = 30
@@ -9,6 +10,9 @@ export const MIN_RETENTION_DAYS = 7
 // Batch filenames are sequenced per partner and file date, so recent batches must survive to keep sequences unique.
 const BATCH_PROTECTION_DAYS = 7
 const DAY_MS = 86_400_000
+// Keep DB cleanup well below the CronJob's 30-minute active deadline while allowing backlog work.
+const PURGE_TRANSACTION_TIMEOUT_MS = 10 * 60 * 1000
+const PURGE_TRANSACTION_MAX_WAIT_MS = 10 * 1000
 
 export type PurgeResult = {
   cutoff: Date
@@ -110,7 +114,7 @@ export class RetentionService {
     // Expired requests in a retained batch wait until that batch can be purged too.
     const retainedBatchIds = batches.map((b) => b.batch_id).filter((id) => !batchIds.includes(id))
 
-    const { deletedRequests, deletedBatches } = await this.prisma.$transaction(async (tx) => {
+    const purgeTransaction = async (tx: Prisma.TransactionClient) => {
       // Match request-first locking used by cascading resident data deletion.
       await tx.$queryRaw`
         SELECT r.request_id FROM address_change.address_change_request r
@@ -175,6 +179,10 @@ export class RetentionService {
             updated_at = ${now}, updated_by = ${RETENTION_ACTOR}
         WHERE r.created_at < ${cutoff}`
       return { deletedRequests, deletedBatches }
+    }
+    const { deletedRequests, deletedBatches } = await this.prisma.$transaction(purgeTransaction, {
+      maxWait: PURGE_TRANSACTION_MAX_WAIT_MS,
+      timeout: PURGE_TRANSACTION_TIMEOUT_MS,
     })
 
     return { cutoff, deletedRequests, deletedBatches }

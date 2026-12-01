@@ -68,6 +68,10 @@ describe('RetentionService', () => {
     const { service, prisma, tx, s3 } = setup()
     const result = await service.purgeExpired(now)
     expect(prisma.withAdvisoryLock).toHaveBeenCalledWith(FLAT_FILE_DATA_LOCK, expect.any(Function))
+    expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+      maxWait: 10_000,
+      timeout: 10 * 60 * 1000,
+    })
     expect(prisma.$queryRaw.mock.calls[0]!.slice(1)).toEqual([age(7), age(30), age(30)])
     expect(s3.delete).toHaveBeenCalledExactlyOnceWith('orphan-anywhere.txt')
     expect(tx.$executeRaw.mock.calls[0]!.slice(1)).toEqual([now, 'retention-job', ['old']])
