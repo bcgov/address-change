@@ -24,6 +24,10 @@ on:
         description: Exact S3 archive filename (blank pins latest BEFORE teardown)
         type: string
         default: ""
+      backup_prefix:
+        description: Destination backup prefix (required and isolated from source for alternate namespaces/targets)
+        type: string
+        default: ""
       confirm_namespace:
         description: DESTRUCTIVE - type the exact namespace whose Address Change resources and PVCs will be erased
         type: string
@@ -70,9 +74,12 @@ jobs:
       namespace: ${{ steps.destination.outputs.namespace }}
       target: ${{ steps.destination.outputs.target }}
       archive: ${{ steps.archive.outputs.archive }}
+      backup_prefix: ${{ steps.destination.outputs.backup_prefix }}
     env:
       TARGET_ENV: ${{ inputs.environment }}
       OC_NAMESPACE: ${{ inputs.namespace || vars.OC_NAMESPACE }}
+      CONFIGURED_NAMESPACE: ${{ vars.OC_NAMESPACE }}
+      BACKUP_PREFIX: ${{ inputs.backup_prefix }}
       OC_SERVER: ${{ vars.OC_SERVER }}
       DEPLOYMENT_TARGET: ${{ inputs.deployment_target || inputs.environment }}
       IMAGE_TAG: ${{ inputs.image_tag }}
@@ -170,7 +177,9 @@ jobs:
       CONFIRM_NAMESPACE: ${{ inputs.confirm_namespace }}
       S3_ENDPOINT: ${{ vars.S3_ENDPOINT }}
       S3_BUCKET: ${{ vars.S3_BUCKET }}
-      S3_PREFIX: ${{ vars.S3_PREFIX }}
+      # Recovery reads the original prefix in rebuild. Only this job writes to
+      # the validated destination prefix; parallel restores cannot reuse it.
+      S3_PREFIX: ${{ needs.rebuild.outputs.backup_prefix }}
       S3_REGION: ${{ vars.S3_REGION }}
       VAULT_ROLE: ${{ vars.VAULT_ROLE }}
       VAULT_SERVICE_ACCOUNT: ${{ vars.VAULT_SERVICE_ACCOUNT }}
@@ -206,9 +215,10 @@ jobs:
           RESULT: ${{ needs.backup.result }}
           NAMESPACE: ${{ needs.rebuild.outputs.namespace }}
           ARCHIVE: ${{ needs.rebuild.outputs.archive }}
+          BACKUP_PREFIX: ${{ needs.rebuild.outputs.backup_prefix }}
         run: |
           set -euo pipefail
-          printf 'Destination: %s\nPinned archive: %s\nResult: %s\n' "$NAMESPACE" "$ARCHIVE" "$RESULT" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Destination: %s\nPinned archive: %s\nDestination backup prefix: %s\nResult: %s\n' "$NAMESPACE" "$ARCHIVE" "$BACKUP_PREFIX" "$RESULT" >> "$GITHUB_STEP_SUMMARY"
           if [[ "$RESULT" != success ]]; then
             echo 'Recovery did not finish. If teardown started, the maintenance Lease is intentionally retained. Review the failure before retrying or releasing it.' >> "$GITHUB_STEP_SUMMARY"
             exit 1

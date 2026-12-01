@@ -262,6 +262,22 @@ jobs:
     outputs:
       triggered: ${{ steps.deploy.outputs.triggered }}
     steps:
+      # This environment-bound matrix job can wait for approval after init.
+      # Recheck here so approving an old run cannot bypass a recovery lock.
+      - name: Recheck environment recovery maintenance lock before deployment
+        if: inputs.environment == 'test' || inputs.environment == 'prod'
+        uses: bcgov/action-oc-runner@111868d1fc50db0a40417ba321d865ef5c931bbd # v1.7.0
+        with:
+          oc_namespace: ${{ inputs.namespace || vars.OC_NAMESPACE }}
+          oc_server: ${{ vars.OC_SERVER }}
+          oc_token: ${{ secrets.oc_token }}
+          commands: |
+            set -euo pipefail
+            holder=$(oc get lease address-change-restore-environment --ignore-not-found -o 'jsonpath={.spec.holderIdentity}')
+            if [ -n "$holder" ] && [ "$holder" != "${{ github.run_id }}" ]; then
+              echo 'Environment recovery holds the maintenance lock; deployment blocked.' >&2
+              exit 1
+            fi
       - uses: bcgov/action-deployer-openshift@e2d60eb9cacceb89c3b97d8dcf0a2c460eea5eab # v4.2.3
         id: deploy
         with:

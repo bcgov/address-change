@@ -17,7 +17,8 @@ module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 ENV = dict(OC_NAMESPACE='b5cfc6-test', TARGET_ENV='test', DEPLOYMENT_TARGET='test',
            CONFIRM_NAMESPACE='b5cfc6-test', GITHUB_RUN_ID='123', IMAGE_TAG='115',
-           GITHUB_REPOSITORY='bcgov/address-change')
+           GITHUB_REPOSITORY='bcgov/address-change', CONFIGURED_NAMESPACE='b5cfc6-test',
+           S3_PREFIX='address_change_db_backups', BACKUP_PREFIX='')
 
 
 def resource(kind, name, labels=None, **extra):
@@ -40,6 +41,8 @@ class FakeRestore(module.Restore):
             return ''
         if args[0] == 'get':
             return json.dumps({'items': self.items})
+        if args[:2] == ('patch', 'cronjob'):
+            return ''
         if args[0] == 'delete':
             kind, name = args[1].split('/')
             if kind == 'PersistentVolumeClaim':
@@ -112,6 +115,44 @@ class RestoreEnvironmentTests(unittest.TestCase):
         self.assertEqual(runner.holder, '999')
         self.assertFalse(any(c[0] in ('delete', 'create') for c in runner.calls))
 
+    def test_unlabelled_cronjob_jobs_are_guarded_by_owner_uid(self):
+        cron = resource('CronJob', 'address-change-test-flat-files', {'app': 'address-change-test'})
+        cron['metadata']['uid'] = 'current-cron'
+        for status in ({'active': 1}, {}):
+            job = resource('Job', 'address-change-test-flat-files-1234', status=status)
+            job['metadata'].update(uid='delivery-job', ownerReferences=[{
+                'apiVersion': 'batch/v1', 'kind': 'CronJob', 'name': cron['metadata']['name'],
+                'uid': 'current-cron', 'controller': True}])
+            pod = resource('Pod', 'delivery-pod')
+            pod['metadata']['ownerReferences'] = [{'kind': 'Job', 'uid': 'delivery-job'}]
+            runner = FakeRestore([cron, job, pod])
+            self.assertEqual(len(runner.inventory_owned()), 3)
+            with patch.object(module, 'run', side_effect=self.helm), self.assertRaises(ValueError):
+                runner.teardown()
+            self.assertFalse(any(c[0] == 'delete' for c in runner.calls))
+            # A Job with a stale owner's name but different UID is not ours.
+            job['metadata']['ownerReferences'][0]['uid'] = 'old-cron'
+            self.assertEqual(FakeRestore([cron, job, pod]).inventory_owned(), [cron])
+
+    def test_job_appearing_while_suspending_cronjob_prevents_deletion(self):
+        cron = resource('CronJob', 'address-change-test-flat-files', {'app': 'address-change-test'})
+        cron['metadata']['uid'] = 'current-cron'
+        job = resource('Job', 'new-delivery', status={'active': 1})
+        job['metadata']['ownerReferences'] = [{'kind': 'CronJob', 'uid': 'current-cron'}]
+        runner = FakeRestore([cron])
+        original = runner.oc
+
+        def scheduled_during_patch(*args, **kwargs):
+            result = original(*args, **kwargs)
+            if args[:2] == ('patch', 'cronjob'):
+                runner.items.append(job)
+            return result
+
+        with patch.object(runner, 'oc', side_effect=scheduled_during_patch), \
+                patch.object(module, 'run', side_effect=self.helm), self.assertRaises(ValueError):
+            runner.teardown()
+        self.assertFalse(any(c[0] == 'delete' for c in runner.calls))
+
     def test_new_empty_namespace_is_supported(self):
         with patch.dict(os.environ, dict(OC_NAMESPACE='b5cfc6-recovery', CONFIRM_NAMESPACE='b5cfc6-recovery',
                                         DEPLOYMENT_TARGET='test-recovery')):
@@ -125,6 +166,68 @@ class RestoreEnvironmentTests(unittest.TestCase):
         with patch.object(module, 'run', return_value='999\t.github/workflows/release.yml\n'), self.assertRaises(ValueError):
             runner.teardown()
         self.assertFalse(any(c[0] == 'delete' for c in runner.calls))
+
+    def test_waiting_and_queued_deployment_runs_block_teardown(self):
+        for status in ('waiting', 'queued', 'pending', 'requested'):
+            with self.subTest(status=status):
+                runner = FakeRestore()
+
+                def github_runs(args):
+                    self.assertEqual(args[0], 'gh')
+                    return '999\t.github/workflows/merge.yml\n' if f'status={status}&' in args[3] else ''
+
+                with patch.object(module, 'run', side_effect=github_runs), self.assertRaises(ValueError):
+                    runner.teardown()
+                self.assertFalse(any(c[0] == 'delete' for c in runner.calls))
+
+    def test_maintenance_lock_is_rechecked_after_deployment_approval(self):
+        workflow = yaml.load((ROOT / '.github/workflows/reusable-deploy.yml').read_text(), Loader=yaml.BaseLoader)
+        steps = workflow['jobs']['deploy']['steps']
+        check = next(i for i, step in enumerate(steps) if 'maintenance lock' in step.get('name', ''))
+        deploy = next(i for i, step in enumerate(steps) if step.get('id') == 'deploy')
+        self.assertLess(check, deploy)
+        script = steps[check]['with']['commands'].replace('${{ github.run_id }}', '123')
+        with tempfile.TemporaryDirectory() as directory:
+            oc = Path(directory) / 'oc'
+            oc.write_text('#!/bin/bash\nprintf "%s" "$TEST_HOLDER"\n')
+            oc.chmod(0o755)
+            for holder, code in [('', 0), ('123', 0), ('999', 1)]:
+                env = dict(os.environ, PATH=f'{directory}:{os.environ["PATH"]}', TEST_HOLDER=holder)
+                result = subprocess.run(['/bin/bash', '-ec', script], env=env, capture_output=True)
+                self.assertEqual(result.returncode, code)
+
+    def test_parallel_backups_require_an_explicit_nonoverlapping_destination(self):
+        self.assertEqual(module.Restore().backup_destination_prefix(), 'address_change_db_backups')
+        with patch.dict(os.environ, dict(OC_NAMESPACE='b5cfc6-recovery-test', DEPLOYMENT_TARGET='test-recovery')):
+            for prefix in ('', 'address_change_db_backups', 'address_change_db_backups/recovery'):
+                with self.subTest(prefix=prefix), patch.dict(os.environ, dict(BACKUP_PREFIX=prefix)):
+                    with self.assertRaises(ValueError):
+                        module.Restore().backup_destination_prefix()
+            with patch.dict(os.environ, dict(BACKUP_PREFIX='recovery/test')):
+                self.assertEqual(module.Restore().backup_destination_prefix(), 'recovery/test')
+        with patch.dict(os.environ, dict(DEPLOYMENT_TARGET='test-recovery', S3_PREFIX='archives/test', BACKUP_PREFIX='archives')):
+            with self.assertRaises(ValueError):
+                module.Restore().backup_destination_prefix()
+        for prefix in ('/root', 'root/', 'root//child', 'root/../child', 'root,other=value', 'root\nother'):
+            with self.subTest(prefix=prefix), patch.dict(os.environ, dict(BACKUP_PREFIX=prefix)):
+                with self.assertRaises(ValueError):
+                    module.Restore().backup_destination_prefix()
+
+    def test_validation_exports_destination_prefix_and_refuses_parallel_default(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'outputs'
+            env = dict(os.environ, OC_NAMESPACE='b5cfc6-recovery-test',
+                       CONFIRM_NAMESPACE='b5cfc6-recovery-test', DEPLOYMENT_TARGET='test-recovery',
+                       GITHUB_OUTPUT=str(output))
+            args = ['python3', '.github/scripts/restore-environment.py', 'validate']
+            refused = subprocess.run(args, env=env, cwd=ROOT, text=True, capture_output=True)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertFalse(output.exists())
+            accepted = subprocess.run(args, env=dict(env, BACKUP_PREFIX='recovery/test'),
+                                      cwd=ROOT, text=True, capture_output=True)
+            self.assertEqual(accepted.returncode, 0, accepted.stderr)
+            self.assertEqual(output.read_text(),
+                             'namespace=b5cfc6-recovery-test\ntarget=test-recovery\nbackup_prefix=recovery/test\n')
 
     def test_verification_failure_keeps_lock_and_scheduled_jobs_stopped(self):
         runner = module.Restore()
@@ -198,6 +301,8 @@ esac
         self.assertEqual(flow['jobs']['application']['needs'], ['rebuild'])
         self.assertEqual(flow['jobs']['application']['with']['force_suspend_jobs'], 'true')
         self.assertEqual(flow['jobs']['backup']['needs'], ['rebuild', 'application'])
+        self.assertEqual(flow['jobs']['rebuild']['env']['S3_PREFIX'], '${{ vars.S3_PREFIX }}')
+        self.assertEqual(flow['jobs']['backup']['env']['S3_PREFIX'], '${{ needs.rebuild.outputs.backup_prefix }}')
         self.assertEqual(flow['on']['workflow_dispatch']['inputs']['resume_scheduled_jobs']['default'], 'false')
 
 

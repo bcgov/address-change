@@ -94,29 +94,43 @@ class Restore:
     def inventory(self):
         return json.loads(self.oc('get', KINDS, '-o', 'json'))['items']
 
-    def plan(self):
+    def select_owned(self, items):
+        # CronJob jobTemplate labels are not inherited from pod-template labels.
+        # Follow UID references so existing unlabelled Jobs (and their pods) are
+        # guarded too; matching a reused parent name would be unsafe.
+        selected = [item for item in items if self.owned(item)]
+        while True:
+            uids = {item['metadata']['uid'] for item in selected if item['metadata'].get('uid')}
+            children = [item for item in items if item not in selected and any(
+                ref.get('uid') in uids for ref in item['metadata'].get('ownerReferences', []))]
+            if not children:
+                return selected
+            selected.extend(children)
+
+    def plan(self, announce=True):
         items = self.inventory()
         for item in items:
             app = item['metadata'].get('labels', {}).get('app', '')
             if app.startswith('address-change-') and app != f'address-change-{self.target}':
                 raise ValueError('Another Address Change target is present; check deployment_target')
-        owned = [item for item in items if self.owned(item)]
+        owned = self.select_owned(items)
         claims = {x['metadata']['name'] for x in owned if x['kind'] == 'PersistentVolumeClaim'}
         for item in items:
-            if item['kind'] == 'Pod' and not self.owned(item):
+            if item['kind'] == 'Pod' and item not in owned:
                 refs = {v.get('persistentVolumeClaim', {}).get('claimName')
                         for v in item.get('spec', {}).get('volumes', [])}
                 if claims & refs:
                     raise ValueError('An unrelated pod uses a selected PVC; refusing teardown')
-            if self.owned(item) and item['kind'] == 'Job':
+            if item in owned and item['kind'] == 'Job':
                 terminal = any(c.get('status') == 'True' and c.get('type') in ('Complete', 'Failed')
                                for c in item.get('status', {}).get('conditions', []))
                 if not terminal:
                     raise ValueError('An Address Change Job is still active/pending; wait before reset')
-        print(f'Target namespace: {self.namespace}; application: address-change-{self.target}', flush=True)
-        print('ALL databases on the selected Patroni PVCs will be erased. Only the Address Change archive is restored.', flush=True)
-        for item in owned:
-            print(f"  {item['kind']}/{item['metadata']['name']}", flush=True)
+        if announce:
+            print(f'Target namespace: {self.namespace}; application: address-change-{self.target}', flush=True)
+            print('ALL databases on the selected Patroni PVCs will be erased. Only the Address Change archive is restored.', flush=True)
+            for item in owned:
+                print(f"  {item['kind']}/{item['metadata']['name']}", flush=True)
         return owned
 
     def delete(self, items, kinds):
@@ -131,17 +145,25 @@ class Restore:
         # Once locked, new workflows refuse to start. Also reject workflows
         # already running before the lock was acquired, rather than racing them.
         repository = os.environ['GITHUB_REPOSITORY']
-        active = run(['gh', 'api', '--paginate',
-                      f'repos/{repository}/actions/runs?status=in_progress&per_page=100',
-                      '--jq', '.workflow_runs[] | [.id, .path] | @tsv'])
         deployment_paths = {'.github/workflows/merge.yml', '.github/workflows/release.yml',
                             '.github/workflows/address-change-database.yml',
                             '.github/workflows/restore-environment.yml'}
-        for line in active.splitlines():
-            identifier, path = line.split('\t', 1)
-            if identifier != self.owner and path.split('@')[0] in deployment_paths:
-                raise ValueError(f'Another deployment/database run is active: {identifier}')
+        for status in ('in_progress', 'waiting', 'queued', 'pending', 'requested'):
+            active = run(['gh', 'api', '--paginate',
+                          f'repos/{repository}/actions/runs?status={status}&per_page=100',
+                          '--jq', '.workflow_runs[] | [.id, .path] | @tsv'])
+            for line in active.splitlines():
+                identifier, path = line.split('\t', 1)
+                if identifier != self.owner and path.split('@')[0] in deployment_paths:
+                    raise ValueError(f'Another deployment/database run is {status}: {identifier}')
         items = self.plan()
+        # Stop new scheduled deliveries and re-read Jobs before foreground
+        # deletion can cascade through their CronJob owner references.
+        for item in items:
+            if item['kind'] == 'CronJob':
+                self.oc('patch', 'cronjob', item['metadata']['name'],
+                        '--type=merge', '-p', '{"spec":{"suspend":true}}')
+        items = self.plan(announce=False)
         self.delete(items, {'HorizontalPodAutoscaler'})
         self.delete(items, {'CronJob', 'Deployment', 'DaemonSet'})
         self.delete(items, {'Job'})
@@ -162,7 +184,28 @@ class Restore:
         print('Address Change teardown completed; platform resources and Vault access retained.', flush=True)
 
     def inventory_owned(self):
-        return [x for x in self.inventory() if self.owned(x)]
+        return self.select_owned(self.inventory())
+
+    def backup_destination_prefix(self):
+        source = os.environ.get('S3_PREFIX') or 'address_change_db_backups'
+        supplied = os.environ.get('BACKUP_PREFIX', '')
+        destination = supplied or source
+        # Canonical prefixes make overlap checks meaningful and avoid Helm's
+        # --set-string metacharacters. Require a separate archive lineage when
+        # another namespace/target can continue writing to the source location.
+        for prefix in (source, destination):
+            if (not re.fullmatch(r'[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*', prefix)
+                    or any(part in ('.', '..') for part in prefix.split('/'))):
+                raise ValueError('Use a canonical S3 prefix with non-empty path segments')
+        configured = os.environ.get('CONFIGURED_NAMESPACE', self.namespace)
+        if not configured:
+            raise ValueError('The selected GitHub environment must define OC_NAMESPACE')
+        parallel = self.namespace != configured or self.target != self.environment
+        overlap = (source == destination or source.startswith(destination + '/')
+                   or destination.startswith(source + '/'))
+        if parallel and (not supplied or overlap):
+            raise ValueError('Alternate namespaces/targets require an isolated backup_prefix outside the source prefix')
+        return destination
 
     def finish(self):
         self.validate()
@@ -188,8 +231,9 @@ if __name__ == '__main__':
         restore.validate()
         command = sys.argv[1]
         if command == 'validate':
+            backup_prefix = restore.backup_destination_prefix()
             with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
-                output.write(f'namespace={restore.namespace}\ntarget={restore.target}\n')
+                output.write(f'namespace={restore.namespace}\ntarget={restore.target}\nbackup_prefix={backup_prefix}\n')
         elif command == 'teardown':
             restore.teardown()
         elif command == 'finish':

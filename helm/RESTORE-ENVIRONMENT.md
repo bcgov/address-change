@@ -41,6 +41,7 @@ Open **Actions → Restore environment → Run workflow**.
 | `deployment_target` | Blank uses `test`/`prod`; changes application names and route suffix |
 | `image_tag` | Existing tag shared by all three application images |
 | `recovery_archive` | Exact `.sql.gz` filename within `S3_PREFIX`; blank selects latest before teardown |
+| `backup_prefix` | New backups' destination prefix; blank keeps `S3_PREFIX` for an in-place rebuild. Required and non-overlapping with the source for another namespace or application target |
 | `confirm_namespace` | Type the exact resolved namespace to acknowledge destruction |
 | `resume_scheduled_jobs` | Default false; enable only when recovered flat-file deliveries should resume |
 
@@ -60,8 +61,9 @@ The workflow performs these stages in order:
    gzip integrity, and confirm it contains Address Change table definitions.
    Pin the selected filename for the remaining stages. This is a structural check;
    it does not prove the backup is semantically sound.
-3. Acquire the namespace's maintenance Lease, reject in-flight deployment/database
-   workflows, print the deletion scope, stop writers, and delete owned resources.
+3. Acquire the namespace's maintenance Lease, reject nonterminal deployment/database
+   workflows (including approval-waiting and queued runs), print the deletion scope,
+   suspend CronJobs, recheck their Jobs, stop writers, and delete owned resources.
    Remove the three database Helm releases and delete Patroni PVCs last.
 4. Provision Patroni, bootstrap credentials/grants from Vault, and restore into
    the empty `address_change` database with `existing-empty` mode.
@@ -73,7 +75,9 @@ The workflow performs these stages in order:
 
 After success, check application login and a known restored draft. Confirm routes,
 scheduled deliveries, and backup schedules are appropriate before reopening access.
-The workflow summary records the destination, archive, and result.
+The workflow summary records the destination, archive, backup destination prefix,
+and result. The application deployment rechecks the Lease after its environment
+approval, immediately before applying either component's resources.
 
 ## Deletion boundary
 
@@ -81,7 +85,9 @@ Deletion is restricted to the selected `app: address-change-<target>` label,
 the `address-change-db`, `address-change-db-bootstrap`, and
 `address-change-db-backup` Helm releases, and explicit legacy Patroni/backup
 ConfigMaps, DCS Endpoints, and PVC names. The workflow refuses another Address Change app target,
-active/pending Address Change Jobs, or unrelated pods using selected PVCs.
+active/pending Address Change Jobs, or unrelated pods using selected PVCs. UID-based
+owner references include CronJob-generated Jobs and pods even when they have no
+application labels, including Jobs created before this workflow existed.
 
 The Namespace, Vault service account, platform ConfigMaps, unrelated workloads,
 and cluster-scoped PersistentVolumes are retained. Helm removes its own managed
@@ -102,6 +108,7 @@ gh workflow run restore-environment.yml --ref main \
   -f environment=test \
   -f namespace=b5cfc6-recovery-test \
   -f deployment_target=test-recovery \
+  -f backup_prefix=address_change_db_backups_recovery_test \
   -f confirm_namespace=b5cfc6-recovery-test \
   -f image_tag=YOUR_EXISTING_TAG
 ```
@@ -122,10 +129,25 @@ environment/repository variables are:
 | `VAULT_S3_PATH` | Backup S3 entry; may use a separate identity |
 | `OC_DOMAIN` | Application route domain; defaults to the existing Gold domain |
 
-S3 location variables must point to the **surviving source backup bucket/prefix**.
-Do not substitute an empty destination bucket for the archive source. Vault role
-policies must permit those paths. The chart layout, storage classes, and database
-service names still apply; arbitrary cluster topology changes need chart review.
+The environment's `S3_ENDPOINT`, `S3_BUCKET`, and `S3_PREFIX` identify the
+**surviving recovery source**. Inspection and restore always read from that source.
+The permanent backup deployment uses the same endpoint/bucket/identity with the
+separately validated `backup_prefix`. For another namespace or application target,
+that prefix must be explicit and cannot equal, contain, or be nested under the
+source prefix. For example, `address_change_db_backups_recovery_test` is isolated
+from `address_change_db_backups`; `address_change_db_backups/recovery` is rejected.
+This keeps the recovered namespace's uploads and verification separate from the
+original environment's latest archive. S3 permissions must allow reads from the
+source and writes/listing in the isolated destination. Do not run another writer
+against that destination prefix. Prefixes use slash-separated letters, numbers,
+dots, underscores, and hyphens without leading/trailing slashes or `.`/`..` segments.
+
+If the recovered namespace becomes permanent, give its subsequent database
+operations their own GitHub environment/settings with `S3_PREFIX` set to that
+destination. Do not redeploy its backups later using the original environment's
+source prefix. Vault policies must permit the selected secret paths. The chart
+layout, storage classes, and database service names still apply; arbitrary cluster
+topology changes need chart review.
 
 ## Failure and retry
 

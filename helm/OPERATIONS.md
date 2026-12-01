@@ -7,7 +7,8 @@ the disposable PostgreSQL templates in `common/`.
 For destructive teardown and full application/database rebuild, use
 **Restore environment** and the self-contained [environment restore runbook](RESTORE-ENVIRONMENT.md).
 It checks and pins the archive before teardown, restores before Flyway, and
-deploys/verifies backups last. It requires explicit namespace confirmation.
+deploys/verifies backups last. It requires explicit namespace confirmation and an
+isolated destination `backup_prefix` for alternate namespaces/application targets.
 
 | Component | Source | Helm release |
 | --- | --- | --- |
