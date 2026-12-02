@@ -59,6 +59,11 @@ Open **Actions → Restore environment → Run workflow**.
 | `confirm_namespace` | Type the exact resolved namespace to acknowledge destruction |
 | `resume_scheduled_jobs` | Default false; enable only when recovered flat-file deliveries should resume |
 
+Custom `deployment_target` values must be at most **26 characters**, leaving room
+for the generated CronJob names. The Patroni preflight also checks the pod labels
+required by the bootstrap and backup NetworkPolicies; changing `nameOverride`
+while keeping the standard StatefulSet name does not bypass that check.
+
 Example from the repository (replace the image tag):
 
 ```sh
@@ -85,7 +90,8 @@ The workflow performs these stages in order:
    separate jobs, each calling the reusable database operations workflow after
    the dedicated teardown job succeeds.
 5. Call the existing reusable application deployment. Flyway runs against the
-   restored database. Keep scheduled flat-file deliveries suspended.
+   restored database. Keep both scheduled flat-file deliveries and the retention
+   data-purge CronJob suspended.
 6. Deploy database backups, check all three deployments, create a fresh S3 backup,
    and verify **that exact uploaded archive** by restoring locally in the backup
    container. A different later-dated archive cannot satisfy this check. Optionally enable
@@ -93,6 +99,19 @@ The workflow performs these stages in order:
 
 After success, check application login and a known restored draft. Confirm routes,
 scheduled deliveries, and backup schedules are appropriate before reopening access.
+The `resume_scheduled_jobs` input resumes flat-file deliveries only. It does not
+resume retention deletion. Review the recovered records and the purge job's S3
+bucket before deliberately resuming `address-change-<target>-data-purge`:
+
+```sh
+oc -n b5cfc6-test patch cronjob address-change-test-data-purge \
+  --type=merge -p '{"spec":{"suspend":false}}'
+```
+
+The optional GitHub environment variable `DATA_PURGE_JOB_SUSPEND=true` keeps
+retention paused across subsequent normal application deployments too. Change it
+to `false` only when approved; normal deployments otherwise default to enabling
+retention, while recovery always forces suspension regardless of that variable.
 The workflow summary records the destination, archive, backup destination prefix,
 and result. The application deployment rechecks the Lease after its environment
 approval, immediately before applying either component's resources.
@@ -195,8 +214,8 @@ topology changes need chart review.
 
 ## Failure and retry
 
-After teardown begins, failures leave the maintenance Lease in place and the
-flat-file CronJob suspended. Do not bypass the lock just to make deployment green.
+After teardown begins, failures leave the maintenance Lease in place. Recreated
+flat-file and data-purge CronJobs remain suspended. Do not bypass the lock just to make deployment green.
 Inspect the failed stage, Job logs, and resource status first. A failed backup
 verification retains the recovered application/database and the lock.
 

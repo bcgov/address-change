@@ -167,7 +167,7 @@ jobs:
         if: inputs.environment != 'test' && inputs.environment != 'prod'
         uses: bcgov/action-oc-runner@111868d1fc50db0a40417ba321d865ef5c931bbd # v1.7.0
         with:
-          oc_namespace: ${{ vars.OC_NAMESPACE }}
+          oc_namespace: ${{ inputs.namespace || vars.OC_NAMESPACE }}
           login_attempts: 7
           oc_server: ${{ vars.oc_server }}
           oc_token: ${{ secrets.oc_token }}
@@ -263,6 +263,7 @@ jobs:
               -p OIDC_SUBMISSION_SCOPE="${{ vars.OIDC_SUBMISSION_SCOPE }}"
               -p ENCRYPTION_KEY_ID="${{ vars.ENCRYPTION_KEY_ID }}"
               -p FLAT_FILE_JOB_SUSPEND="${{ inputs.force_suspend_jobs && 'true' || vars.FLAT_FILE_JOB_SUSPEND || 'true' }}"
+              -p DATA_PURGE_JOB_SUSPEND="${{ inputs.force_suspend_jobs && 'true' || vars.DATA_PURGE_JOB_SUSPEND || 'false' }}"
               -p S3_SECRET="${{ vars.S3_SECRET || 'address-change-s3' }}"
               -p DATA_RETENTION_DAYS="${{ vars.DATA_RETENTION_DAYS || '30' }}"
               -p DATA_PURGE_S3_FLAT_FILES="${{ vars.DATA_PURGE_S3_FLAT_FILES || 'true' }}"

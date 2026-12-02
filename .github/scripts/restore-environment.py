@@ -68,8 +68,10 @@ class Restore:
             raise ValueError('Namespace conflicts with the selected GitHub environment')
         if self.confirmation != self.namespace:
             raise ValueError('confirm_namespace must exactly match the resolved target namespace')
-        if not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,30}', self.target):
-            raise ValueError('Invalid deployment target/route suffix')
+        # Both scheduled worker names add 26 characters around this suffix;
+        # Kubernetes limits CronJob names to 52 characters.
+        if not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,25}', self.target):
+            raise ValueError('Deployment target/route suffix must be valid and at most 26 characters')
         if not re.fullmatch(r'[0-9]+', self.owner):
             raise ValueError('A GitHub run ID is required for maintenance ownership')
         if not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}', os.environ.get('IMAGE_TAG', '')):
@@ -148,6 +150,10 @@ class Restore:
         plan = self.replacement_plan()
         if plan.get('kind') != 'StatefulSet' or plan.get('metadata', {}).get('name') != 'address-change-db-patroni':
             raise ValueError('Replacement plan must provision the standard Patroni StatefulSet')
+        labels = plan.get('spec', {}).get('template', {}).get('metadata', {}).get('labels', {})
+        expected = {'app.kubernetes.io/name': 'patroni', 'app.kubernetes.io/instance': 'address-change-db'}
+        if any(labels.get(key) != value for key, value in expected.items()):
+            raise ValueError('Replacement Patroni pod labels must match the bootstrap and backup NetworkPolicy selectors')
         replicas = plan.get('spec', {}).get('replicas')
         if not isinstance(replicas, int) or replicas < 1:
             raise ValueError('Replacement Patroni requires a positive replica count')

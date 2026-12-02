@@ -112,6 +112,9 @@ parameters:
   - name: DATA_PURGE_SCHEDULE
     description: Cron schedule (UTC) for the retention purge job
     value: "0 10 * * *"
+  - name: DATA_PURGE_JOB_SUSPEND
+    description: Suspend retention deletion during recovery; resume explicitly after reviewing restored data
+    value: "false"
   - name: FLAT_FILE_JOB_SUSPEND
     description: Set false only in environments configured for partner deliveries
     value: "true"
@@ -500,6 +503,7 @@ objects:
       name: ${NAME}-${ZONE}-data-purge
     spec:
       schedule: ${DATA_PURGE_SCHEDULE}
+      suspend: ${{DATA_PURGE_JOB_SUSPEND}}
       concurrencyPolicy: Forbid
       startingDeadlineSeconds: 3600
       successfulJobsHistoryLimit: 3

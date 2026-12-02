@@ -19,6 +19,7 @@ ENV = dict(OC_NAMESPACE='b5cfc6-test', TARGET_ENV='test', DEPLOYMENT_TARGET='tes
            CONFIRM_NAMESPACE='b5cfc6-test', GITHUB_RUN_ID='123', GITHUB_RUN_ATTEMPT='1', IMAGE_TAG='115',
            GITHUB_REPOSITORY='bcgov/address-change', CONFIGURED_NAMESPACE='b5cfc6-test',
            S3_PREFIX='address_change_db_backups', BACKUP_PREFIX='',
+           RESUME_SCHEDULED_JOBS='false',
            PATRONI_VALUES_FILE='helm/charts/patroni/values.yaml')
 
 
@@ -35,6 +36,8 @@ class FakeRestore(module.Restore):
 
     def replacement_plan(self):
         return dict(kind='StatefulSet', metadata={'name': 'address-change-db-patroni'}, spec={'replicas': 3,
+            'template': {'metadata': {'labels': {'app.kubernetes.io/name': 'patroni',
+                                               'app.kubernetes.io/instance': 'address-change-db'}}},
             'volumeClaimTemplates': [{'metadata': {'name': 'storage-volume'}, 'spec': {
                 'storageClassName': 'netapp-block-standard',
                 'resources': {'requests': {'storage': '1Gi'}}}}]})
@@ -109,6 +112,16 @@ class RestoreEnvironmentTests(unittest.TestCase):
             with self.subTest(updates=updates), patch.dict(os.environ, updates):
                 with self.assertRaises(ValueError):
                     FakeRestore().teardown()
+
+    def test_worker_name_length_is_checked_before_any_teardown_calls(self):
+        with patch.dict(os.environ, dict(DEPLOYMENT_TARGET='a' * 26)):
+            FakeRestore().validate()
+        for length in (27, 31):
+            with patch.dict(os.environ, dict(DEPLOYMENT_TARGET='a' * length)):
+                runner = FakeRestore()
+                with self.assertRaisesRegex(ValueError, 'at most 26'):
+                    runner.teardown()
+                self.assertEqual(runner.calls, [])
 
     def test_active_job_and_foreign_target_prevent_deletion(self):
         for item in [resource('Job', 'running', {'app': 'address-change-test'}, status={'active': 1}),
@@ -303,6 +316,22 @@ class RestoreEnvironmentTests(unittest.TestCase):
             with patch.dict(os.environ, dict(PATRONI_PLAN_FILE=str(path))):
                 module.Restore().validate_replacement_storage([pvc])
 
+    def test_custom_name_override_cannot_bypass_network_policy_preflight(self):
+        rendered = subprocess.run(['helm', 'template', 'address-change-db', 'helm/charts/patroni',
+            '--set', 'vault.enabled=true', '--set', 'vault.role=fixture',
+            '--set', 'vault.databasePath=fixture/data/db', '--set', 'nameOverride=custom',
+            '--set', 'fullnameOverride=address-change-db-patroni',
+            '--show-only', 'templates/statefulset.yaml'], cwd=ROOT, text=True, capture_output=True, check=True)
+        plan = yaml.safe_load(rendered.stdout)
+        self.assertEqual(plan['metadata']['name'], 'address-change-db-patroni')
+        runner = FakeRestore()
+        with patch.object(runner, 'replacement_plan', return_value=plan), \
+                patch.object(module, 'run', side_effect=self.helm) as commands, \
+                self.assertRaisesRegex(ValueError, 'pod labels'):
+            runner.teardown()
+        self.assertFalse(any(c[0] in ('delete', 'patch') for c in runner.calls))
+        self.assertFalse(any(c.args[0][0] == 'helm' for c in commands.call_args_list))
+
     def test_plan_and_install_share_the_reviewed_values_file(self):
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory)
@@ -381,6 +410,16 @@ esac
                 result = subprocess.run(['/bin/bash', '-ec', script], env=env, capture_output=True)
                 self.assertEqual(result.returncode, code)
 
+    def test_recovery_suspends_both_workers_and_ingress_uses_resolved_namespace(self):
+        workflow = yaml.load((ROOT / '.github/workflows/reusable-deploy.yml').read_text(), Loader=yaml.BaseLoader)
+        parameters = next(item['parameters'] for item in workflow['jobs']['deploy']['strategy']['matrix']['include']
+                          if item['name'] == 'backend')
+        self.assertIn("-p DATA_PURGE_JOB_SUSPEND=\"${{ inputs.force_suspend_jobs && 'true'", parameters)
+        self.assertIn("-p FLAT_FILE_JOB_SUSPEND=\"${{ inputs.force_suspend_jobs && 'true'", parameters)
+        steps = workflow['jobs']['database']['steps']
+        ingress = next(step for step in steps if step.get('name') == 'Apply disposable database purge ingress')
+        self.assertEqual(ingress['with']['oc_namespace'], '${{ inputs.namespace || vars.OC_NAMESPACE }}')
+
     def test_parallel_backups_require_an_explicit_nonoverlapping_destination(self):
         self.assertEqual(module.Restore().backup_destination_prefix(), 'address_change_db_backups')
         with patch.dict(os.environ, dict(OC_NAMESPACE='b5cfc6-recovery-test', DEPLOYMENT_TARGET='test-recovery')):
@@ -449,11 +488,13 @@ esac
             with patch.object(runner, 'oc', side_effect=fake_oc):
                 if uploaded.startswith('BACKUP_UPLOADED=2026'):
                     # Backup-only retry after a later-stage failure remains safe.
-                    with patch.dict(os.environ, dict(GITHUB_RUN_ATTEMPT='2')):
+                    with patch.dict(os.environ, dict(GITHUB_RUN_ATTEMPT='2', RESUME_SCHEDULED_JOBS='true')):
                         runner.finish()
                     verify = next(c for c in calls if c[0] == 'exec' and c[-2] == 'verify')
                     self.assertEqual(verify[-1], '2026-12-01-fresh.sql.gz')
                     self.assertTrue(any(c[:2] == ('delete', 'lease') for c in calls))
+                    resumed = [c[2] for c in calls if c[:2] == ('patch', 'cronjob')]
+                    self.assertEqual(resumed, ['address-change-test-flat-files'])
                 else:
                     with self.assertRaises(ValueError):
                         runner.finish()
