@@ -203,8 +203,8 @@ describe('AddressChangeForm step flow', () => {
     expect(await screen.findByText('1 Main St, Victoria, BC, V8V 1A1, Canada')).toBeInTheDocument()
     await click('Continue')
 
-    expect(await screen.findByText('req-1')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Return to home' })).toBeInTheDocument()
+    expect(await screen.findByText('Reference number: req-1')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Return home' })).toBeInTheDocument()
     expect(onSubmitted).toHaveBeenCalledWith('req-1')
     const body = vi.mocked(submitAddressChange).mock.calls[0][0]
     expect(body.notificationIntent).toEqual({

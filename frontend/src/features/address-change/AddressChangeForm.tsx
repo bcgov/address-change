@@ -5,7 +5,7 @@ import { AlertBanner, Button } from '@bcgov/design-system-react-components'
 import { useAuth } from '@/auth/auth-context'
 import { zodResolver } from '@/utils/zod-resolver'
 import { splitAddress, type AddressSuggestion } from '@/service/geocoder'
-import { submitAddressChange } from './api'
+import { submitAddressChange, type AddressChangeRequestBody } from './api'
 import {
   addressChangeFormSchema,
   areFieldsValid,
@@ -21,7 +21,7 @@ import LastSaved from './LastSaved'
 import StepIndicator from './StepIndicator'
 import {
   CollectionNoticeStep,
-  ConfirmationPanel,
+  SubmissionResultPanel,
   NewAddressStep,
   PartnersStep,
   ReviewInformationStep,
@@ -52,7 +52,63 @@ const STEP_TITLES = [
 ]
 const MAILING_ADDRESS_TITLE = 'Enter your mailing address'
 
+type Failure = {
+  failedAt: Date
+  reason?: string
+  canRetry: boolean
+  canEdit?: boolean
+}
+
+type ProblemBody = {
+  detail?: unknown
+  message?: unknown
+  errors?: Array<{ message?: unknown }>
+}
+
+// Reads RFC 9457 problem details (`detail`, `errors[].message`) and NestJS `message` responses.
+const problemReason = (data: ProblemBody | undefined): string | undefined => {
+  if (!data || typeof data !== 'object') return undefined
+  const text = [data.detail, data.message].find(
+    (value): value is string => typeof value === 'string' && value.length > 0,
+  )
+  const fieldMessages = Array.isArray(data.errors)
+    ? data.errors.flatMap((e) => (typeof e?.message === 'string' ? [e.message] : []))
+    : []
+  if (!text) return fieldMessages.length ? fieldMessages.join('; ') : undefined
+  return fieldMessages.length ? `${text} (${fieldMessages.join('; ')})` : text
+}
+
+export const describeFailure = (err: unknown): Omit<Failure, 'failedAt'> => {
+  const response = (err as { response?: { status?: number; data?: ProblemBody } }).response
+  const status = response?.status
+  const detail = problemReason(response?.data)
+  if (!response) {
+    return {
+      reason: 'We could not reach the service. Check your internet connection and try again.',
+      canRetry: true,
+    }
+  }
+  if (status === 401 || status === 403) {
+    return {
+      reason: 'Your session has expired. Sign in again to continue.',
+      canRetry: false,
+    }
+  }
+  if (status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429) {
+    return {
+      reason: detail ?? 'Some of your details need correcting.',
+      canRetry: false,
+      canEdit: true,
+    }
+  }
+  return {
+    reason: detail ?? 'Our service is temporarily unavailable.',
+    canRetry: true,
+  }
+}
+
 export type InitialDraft = {
+  requestId?: string
   idempotencyKey: string
   step: number
   values: Record<string, unknown>
@@ -78,8 +134,16 @@ const AddressChangeForm: FC<Props> = ({
   const draftAnnouncedRef = useRef(Boolean(initialDraft))
   const [step, setStep] = useState(() => Math.min(Math.max(initialDraft?.step ?? 0, 0), LAST_STEP))
   const [addressPage, setAddressPage] = useState(0)
-  const [phase, setPhase] = useState<'editing' | 'submitting' | 'done'>('editing')
+  const [phase, setPhase] = useState<'editing' | 'submitting' | 'done' | 'failed'>('editing')
   const [requestId, setRequestId] = useState('')
+  const [submittedAt, setSubmittedAt] = useState(() => new Date())
+  const [failure, setFailure] = useState<Failure>({
+    failedAt: new Date(),
+    canRetry: true,
+  })
+  const [failureCount, setFailureCount] = useState(0)
+  const draftIdRef = useRef(initialDraft?.requestId)
+  const requestBodyRef = useRef<AddressChangeRequestBody | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [isSaving, setIsSaving] = useState(false)
   const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null)
@@ -115,7 +179,10 @@ const AddressChangeForm: FC<Props> = ({
 
   const fillAddress = (prefix: 'residentialAddress' | 'mailingAddress') => {
     return (suggestion: AddressSuggestion) => {
-      const options = { shouldDirty: true, shouldValidate: formState.isSubmitted }
+      const options = {
+        shouldDirty: true,
+        shouldValidate: formState.isSubmitted,
+      }
       setValue(`${prefix}.unit`, suggestion.unit, options)
       setValue(`${prefix}.streetNumber`, suggestion.streetNumber, options)
       setValue(`${prefix}.streetName`, suggestion.streetName, options)
@@ -137,6 +204,7 @@ const AddressChangeForm: FC<Props> = ({
     const snapshot = JSON.stringify(getValues())
     try {
       const savedId = await draft.save(target, getValues())
+      draftIdRef.current = savedId
       setSavedSnapshot(snapshot)
       setLastSavedAt(new Date())
       if (!draftAnnouncedRef.current) {
@@ -187,6 +255,7 @@ const AddressChangeForm: FC<Props> = ({
     const snapshot = JSON.stringify(values)
     try {
       const savedId = await draft.save(step, withValidFieldsOnly(values, fields[step]))
+      draftIdRef.current = savedId
       setSavedSnapshot(snapshot)
       setLastSavedAt(new Date())
       if (!draftAnnouncedRef.current) {
@@ -203,22 +272,37 @@ const AddressChangeForm: FC<Props> = ({
   const firstInvalidStep = (errors: Record<string, unknown>) =>
     fields.findIndex((names) => names.some((name) => name in errors))
 
+  // Retries resend the body built for the first attempt so a lookup failure can't alter the
+  // payload; it is rebuilt only after the user returns to editing.
+  const sendRequest = async (buildBody: () => Promise<AddressChangeRequestBody>) => {
+    setError(null)
+    setPhase('submitting')
+    try {
+      if (!requestBodyRef.current) requestBodyRef.current = await buildBody()
+      const ack = await submitAddressChange(requestBodyRef.current)
+      setRequestId(ack.requestId)
+      setSubmittedAt(new Date())
+      setPhase('done')
+      onSubmitted?.(ack.requestId)
+    } catch (err) {
+      setFailure({ ...describeFailure(err), failedAt: new Date() })
+      setFailureCount((count) => count + 1)
+      setPhase('failed')
+    }
+  }
+
+  const retry = () => {
+    const body = requestBodyRef.current
+    if (body) void sendRequest(async () => body)
+  }
+
   const submit = handleSubmit(
     async (values) => {
-      setError(null)
-      setPhase('submitting')
-      try {
+      requestBodyRef.current = null
+      await sendRequest(async () => {
         const oldParts = user.currentAddress ? await splitAddress(user.currentAddress) : null
-        const ack = await submitAddressChange(
-          toAddressChangeRequest(values, user, draft.idempotencyKey, oldParts),
-        )
-        setRequestId(ack.requestId)
-        setPhase('done')
-        onSubmitted?.(ack.requestId)
-      } catch {
-        setPhase('editing')
-        setError('We could not submit your request. Please try again.')
-      }
+        return toAddressChangeRequest(values, user, draft.idempotencyKey, oldParts)
+      })
     },
     (errors) => {
       const target = firstInvalidStep(errors as Record<string, unknown>)
@@ -237,8 +321,37 @@ const AddressChangeForm: FC<Props> = ({
   )
 
   if (phase === 'submitting') return <SubmittingPanel />
+  if (phase === 'failed') {
+    return (
+      <SubmissionResultPanel
+        attempts={failureCount}
+        canRetry={failure.canRetry}
+        failedAt={failure.failedAt}
+        onEdit={
+          failure.canEdit
+            ? () => {
+                requestBodyRef.current = null
+                setPhase('editing')
+              }
+            : undefined
+        }
+        onRetry={retry}
+        onReturnHome={() => onReturnHome?.()}
+        reason={failure.reason}
+        referenceNumber={draftIdRef.current}
+        status="failed"
+      />
+    )
+  }
   if (phase === 'done') {
-    return <ConfirmationPanel onReturnHome={() => onReturnHome?.()} requestId={requestId} />
+    return (
+      <SubmissionResultPanel
+        onReturnHome={() => onReturnHome?.()}
+        referenceNumber={requestId}
+        status="success"
+        submittedAt={submittedAt}
+      />
+    )
   }
 
   const onFormSubmit = (event: React.FormEvent) => {

@@ -3,6 +3,13 @@ import axios from 'axios'
 import { getValidUser } from '@/auth/auth-service'
 import { isServiceUnavailableError, markServiceUnavailable } from '@/service/service-status'
 
+declare module 'axios' {
+  interface AxiosRequestConfig {
+    // Keeps the caller's own failure UI instead of replacing the app with the unavailable page.
+    skipServiceUnavailable?: boolean
+  }
+}
+
 class APIService {
   private readonly client: AxiosInstance
 
@@ -27,7 +34,9 @@ class APIService {
       },
       (error) => {
         console.error(error)
-        if (isServiceUnavailableError(error)) markServiceUnavailable()
+        if (!error.config?.skipServiceUnavailable && isServiceUnavailableError(error)) {
+          markServiceUnavailable()
+        }
         return Promise.reject(error)
       },
     )
