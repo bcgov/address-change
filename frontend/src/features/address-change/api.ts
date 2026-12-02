@@ -64,6 +64,8 @@ export async function deleteOwnAddressChangeData(): Promise<{ deletedRequests: n
 export async function submitAddressChange(
   body: AddressChangeRequestBody,
 ): Promise<AddressChangeAcknowledgement> {
-  const response = await client().post<AddressChangeAcknowledgement>('/v1/address-change', body)
+  const response = await client().post<AddressChangeAcknowledgement>('/v1/address-change', body, {
+    skipServiceUnavailable: true,
+  })
   return response.data
 }
