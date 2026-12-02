@@ -33,6 +33,22 @@ type RequestSummaryRow = {
   partner_code: string | null
   delivery_mode: string | null
   operation_status: string | null
+  raw_payload_encrypted: Uint8Array
+}
+
+type SummaryDetails = Pick<AddressChangeSummary, 'draftStep' | 'oldAddress' | 'newAddress'>
+
+const addressLine = (value: unknown): string | null => {
+  if (!value || typeof value !== 'object') return null
+  const address = value as Record<string, unknown>
+  const text = [
+    address.addressLineOne,
+    address.addressLineTwo,
+    address.locality,
+    address.region,
+    address.postalCode,
+  ].filter((part): part is string => typeof part === 'string' && part.trim().length > 0)
+  return text.length ? text.join(', ') : null
 }
 
 @Injectable()
@@ -57,7 +73,8 @@ export class AddressChangeService {
     const rows = await this.database.$queryRaw<RequestSummaryRow[]>`
       SELECT r.request_id::text, r.status, r.effective_date::text, r.created_at, r.updated_at,
              MIN(o.created_at) OVER (PARTITION BY r.request_id) AS submitted_at,
-             p.partner_code, o.delivery_mode, o.status AS operation_status
+             p.partner_code, o.delivery_mode, o.status AS operation_status,
+             r.raw_payload_encrypted
       FROM address_change.address_change_request r
       LEFT JOIN address_change.processing_operation o ON o.request_id = r.request_id
       LEFT JOIN address_change.partner_system p ON p.partner_id = o.partner_id
@@ -83,6 +100,7 @@ export class AddressChangeService {
         createdAt: new Date(row.created_at).toISOString(),
         submittedAt: row.submitted_at ? new Date(row.submitted_at).toISOString() : null,
         updatedAt: new Date(row.updated_at).toISOString(),
+        ...this.summaryDetails(row),
         operations:
           row.partner_code && row.delivery_mode && row.operation_status
             ? [
@@ -96,6 +114,25 @@ export class AddressChangeService {
       })
     }
     return [...requests.values()]
+  }
+
+  private summaryDetails(row: RequestSummaryRow): SummaryDetails {
+    const empty = { draftStep: null, oldAddress: null, newAddress: null }
+    try {
+      const payload = JSON.parse(
+        this.encryption.decrypt(row.raw_payload_encrypted, `request:${row.request_id}:payload`),
+      )
+      if (row.status === 'DRAFT') {
+        return { ...empty, draftStep: typeof payload.step === 'number' ? payload.step : 0 }
+      }
+      return {
+        ...empty,
+        oldAddress: addressLine(payload.oldAddress),
+        newAddress: addressLine(payload.newAddress),
+      }
+    } catch {
+      return empty
+    }
   }
 
   async submit(

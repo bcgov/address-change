@@ -43,6 +43,18 @@
                         "type": "string",
                         "format": "date-time"
                       },
+                      "draftStep": {
+                        "type": "integer",
+                        "nullable": true
+                      },
+                      "oldAddress": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "newAddress": {
+                        "type": "string",
+                        "nullable": true
+                      },
                       "operations": {
                         "type": "array",
                         "items": {
@@ -74,6 +86,9 @@
                       "createdAt",
                       "submittedAt",
                       "updatedAt",
+                      "draftStep",
+                      "oldAddress",
+                      "newAddress",
                       "operations"
                     ],
                     "additionalProperties": false
@@ -86,6 +101,9 @@
                       "createdAt": "2026-01-15T17:30:00.000Z",
                       "submittedAt": "2026-01-15T17:30:00.000Z",
                       "updatedAt": "2026-01-15T17:30:00.000Z",
+                      "draftStep": null,
+                      "oldAddress": "1234 Sample Street, Victoria, BC, V8V 1A1",
+                      "newAddress": "5678 Sample Avenue, Victoria, BC, V8V 1A1",
                       "operations": [
                         {
                           "partnerCode": "ICBC",
