@@ -4,6 +4,10 @@ Use this procedure to restore an S3 backup into a fresh PostgreSQL database. The
 recovery Job restores the application schema and data and applies database-specific
 grants. It uses the roles established by the bootstrap chart.
 
+For an automated destructive rebuild of both database and application, use
+[Restore environment](../../RESTORE-ENVIRONMENT.md). It restores before Flyway
+and deploys backups last. The investigation procedure below remains available.
+
 | Recovery mode | Target | Purpose |
 | --- | --- | --- |
 | `new-database` (default) | An unused database name | Keep the original database for investigation and rollback |
@@ -35,8 +39,8 @@ the connection check is a refusal check, not a mechanism that fences application
   and rollback.
 - For cluster or storage loss, provision a replacement PostgreSQL 18 Patroni
   cluster and run the [bootstrap chart](../address-change-db-bootstrap/README.md).
-  For the standard release layout, run `provision-patroni`, `bootstrap`, and
-  `deploy-backup` in order using the [database operations workflow](README.md#github-actions).
+  For the standard release layout, run `provision-patroni` and `bootstrap`
+  using the [database operations workflow](README.md#github-actions).
   Bootstrap creates the roles and an empty application database. Use
   `recovery_mode=existing-empty` and `recovery_database=address_change` to restore
   directly into it, or keep the default mode and choose an unused name.
@@ -53,7 +57,10 @@ the connection check is a refusal check, not a mechanism that fences application
 
 ## 2. Prepare the recovery namespace
 
-Use the chart revision containing the restore fix that preserves PostgreSQL's
+The GitHub workflow creates a standalone scripts ConfigMap and recovery Job
+from the selected revision (chart 0.5.0 onward), so it does not need the backup
+deployment installed first. For the direct Helm commands below, use the chart
+revision containing the restore fix that preserves PostgreSQL's
 `\unrestrict` command. The Job mounts scripts from the installed release's
 ConfigMap, so upgrade the S3 backup release with that revision before creating
 the Job, including its `recovery-prepare.sql` script (chart 0.4.0 or later).

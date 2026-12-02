@@ -64,6 +64,12 @@ parameters:
   - name: VAULT_S3_PATH
     description: KV v2 API path for this environment's S3 settings
     required: true
+  - name: VAULT_SERVICE_ACCOUNT
+    value: b5cfc6-vault
+  - name: VAULT_NAMESPACE
+    value: platform-services
+  - name: VAULT_AUTH_PATH
+    value: auth/k8s-gold
   - name: VAULT_ROLE
     description: Platform Vault role (b5cfc6-nonprod or b5cfc6-prod)
     required: true
@@ -106,6 +112,9 @@ parameters:
   - name: DATA_PURGE_SCHEDULE
     description: Cron schedule (UTC) for the retention purge job
     value: "0 10 * * *"
+  - name: DATA_PURGE_JOB_SUSPEND
+    description: Suspend retention deletion during recovery; resume explicitly after reviewing restored data
+    value: "false"
   - name: FLAT_FILE_JOB_SUSPEND
     description: Set false only in environments configured for partner deliveries
     value: "true"
@@ -137,8 +146,8 @@ objects:
               vault.hashicorp.com/agent-pre-populate-only: "true"
               vault.hashicorp.com/agent-init-first: "true"
               vault.hashicorp.com/agent-service-account-token-volume-name: vault-auth-token
-              vault.hashicorp.com/auth-path: auth/k8s-gold
-              vault.hashicorp.com/namespace: platform-services
+              vault.hashicorp.com/auth-path: ${VAULT_AUTH_PATH}
+              vault.hashicorp.com/namespace: ${VAULT_NAMESPACE}
               vault.hashicorp.com/role: ${VAULT_ROLE}
               vault.hashicorp.com/agent-requests-cpu: "10m"
               vault.hashicorp.com/agent-limits-cpu: "50m"
@@ -181,7 +190,7 @@ objects:
             deployment: ${NAME}-${ZONE}-${COMPONENT}
             database-client: ${DB_CLIENT}
         spec:
-          serviceAccountName: b5cfc6-vault
+          serviceAccountName: ${VAULT_SERVICE_ACCOUNT}
           automountServiceAccountToken: false
           terminationGracePeriodSeconds: 30
           affinity:
@@ -402,7 +411,7 @@ objects:
             spec:
               restartPolicy: Never
               terminationGracePeriodSeconds: 30
-              serviceAccountName: b5cfc6-vault
+              serviceAccountName: ${VAULT_SERVICE_ACCOUNT}
               automountServiceAccountToken: false
               containers:
                 - name: flat-files
@@ -494,6 +503,7 @@ objects:
       name: ${NAME}-${ZONE}-data-purge
     spec:
       schedule: ${DATA_PURGE_SCHEDULE}
+      suspend: ${{DATA_PURGE_JOB_SUSPEND}}
       concurrencyPolicy: Forbid
       startingDeadlineSeconds: 3600
       successfulJobsHistoryLimit: 3

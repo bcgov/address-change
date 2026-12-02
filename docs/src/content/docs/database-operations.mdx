@@ -11,10 +11,17 @@ releases or deleting database storage.
 TEST and PROD use Patroni-managed PostgreSQL. DEV and PR previews retain their
 disposable databases and do not use this workflow.
 
+**Restore environment** provides destructive teardown and rebuild for TEST/PROD:
+it checks and pins an S3 archive, deletes owned resources and database PVCs,
+provisions and bootstraps Patroni, restores `address_change`, redeploys the
+application/Flyway, then deploys and verifies backups. See the
+[environment restore runbook](https://github.com/bcgov/address-change/blob/main/helm/RESTORE-ENVIRONMENT.md)
+for namespace confirmation, failure recovery, and preparing an alternate namespace.
+
 See the [database operations guide](https://github.com/bcgov/address-change/blob/main/helm/OPERATIONS.md)
 for chart locations, GitHub settings, repository handover, and local checks.
 The [recovery runbook](https://github.com/bcgov/address-change/blob/main/helm/charts/address-change-db-backup/RECOVERY.md)
-describes recovery into a separate database.
+describes separate-database and empty bootstrapped database recovery.
 
 For a new environment, prepare Vault credentials, provision Patroni, bootstrap
 the database, redeploy the application to run Flyway, then deploy backups.

@@ -19,6 +19,19 @@ sql fixture_source "SET ROLE $MIGRATION_ROLE; CREATE SCHEMA address_change; CREA
 # Include the role section to ensure recovery preserves bootstrapped passwords.
 pg_dumpall --roles-only --no-role-passwords | gzip > /tmp/archive.sql.gz
 pg_dump -d fixture_source --schema=address_change | gzip >> /tmp/archive.sql.gz
+/bin/bash /ac-backup/s3-operations.sh inspect > /tmp/inspect.log
+grep -Fq 'ARCHIVE_SELECTED=fixture.sql.gz' /tmp/inspect.log
+RECOVERY_OBJECT='' /bin/bash /ac-backup/s3-operations.sh inspect > /tmp/inspect.log
+grep -Fq 'ARCHIVE_SELECTED=2026-12-01T00-00-00-fixture.sql.gz' /tmp/inspect.log
+printf '%s\n' '-- PostgreSQL database dump' 'CREATE SCHEMA address_change;' | gzip > /tmp/empty.sql.gz
+if FIXTURE_ARCHIVE=/tmp/empty.sql.gz /bin/bash /ac-backup/s3-operations.sh inspect > /tmp/inspect.log 2>&1; then
+  echo 'Inspection accepted an archive with no tables'; exit 1
+fi
+printf 'corrupt' > /tmp/corrupt.sql.gz
+if FIXTURE_ARCHIVE=/tmp/corrupt.sql.gz /bin/bash /ac-backup/s3-operations.sh inspect > /tmp/inspect.log 2>&1; then
+  echo 'Inspection accepted a corrupt archive'; exit 1
+fi
+echo 'Inspection pinned supplied/latest archives and refused empty/corrupt backups'
 reset_target() {
   sql postgres 'DROP DATABASE IF EXISTS address_change WITH (FORCE)'
   sql postgres "CREATE DATABASE address_change OWNER $MIGRATION_ROLE"

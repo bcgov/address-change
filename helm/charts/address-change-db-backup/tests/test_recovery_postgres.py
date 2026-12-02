@@ -40,7 +40,7 @@ class RecoveryPostgresTests(unittest.TestCase):
             client = folder / 'client'
             client.mkdir()
             aws = client / 'aws'
-            aws.write_text('#!/bin/sh\nfor last; do :; done\ncp "$FIXTURE_ARCHIVE" "$last"\n')
+            aws.write_text('#!/bin/sh\ncase " $* " in *" s3 ls "*) printf "2026-12-01 00:00:00 123 2026-12-01T00-00-00-fixture.sql.gz\\n"; exit 0;; esac\nfor last; do :; done\ncp "$FIXTURE_ARCHIVE" "$last"\n')
             aws.chmod(0o755)
             result = subprocess.run([
                 'docker', 'run', '--rm', '--network', 'none', '--user', 'postgres',

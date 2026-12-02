@@ -1,0 +1,13 @@
+{{- if or .Values.archiveCheck.enabled .Values.recovery.standaloneScripts }}
+{{- if not (regexMatch "^[a-z0-9]{8,12}$" .Values.recovery.attempt) }}
+{{- fail "standalone operations require recovery.attempt (8-12 lowercase alphanumeric characters)" }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name | trunc 30 }}-scripts-{{ .Values.recovery.attempt }}
+  labels:
+    {{- include "ac-backup.labels" . | nindent 4 }}
+data:
+  {{- include "ac-backup.operationScripts" . | nindent 2 }}
+{{- end }}

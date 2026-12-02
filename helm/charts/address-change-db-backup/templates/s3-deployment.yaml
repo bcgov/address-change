@@ -15,13 +15,7 @@ kind: ConfigMap
 metadata:
   name: {{ .Release.Name }}-s3-operations
 data:
-  s3-operations.sh: |
-    {{- .Files.Get "files/s3-operations.sh" | nindent 4 }}
-  recovery-grants.sql: |
-    {{- .Files.Get "files/recovery-grants.sql" | trimSuffix "\n" | nindent 4 }}
-    {{- include "address-change-db-permissions.grants" . | nindent 4 }}
-  recovery-prepare.sql: |
-    {{- .Files.Get "files/recovery-prepare.sql" | trimSuffix "\n" | nindent 4 }}
+  {{- include "ac-backup.operationScripts" . | nindent 2 }}
   backup.postgres.plugin: |
     {{- (first $storage.config).contents | nindent 4 }}
   backup.conf: |

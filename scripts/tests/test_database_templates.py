@@ -23,11 +23,10 @@ def render(path, **parameters):
     return json.loads(result.stdout)['items']
 
 
-def backend(environment):
+def backend_objects(environment, **overrides):
     patroni = environment in ('test', 'prod')
     disposable = f'address-change-{environment}-database'
-    return render(
-        'backend/openshift.deploy.yml', NAME='address-change', ZONE=environment,
+    parameters = dict(NAME='address-change', ZONE=environment,
         IMAGE_TAG='fixture', DB_HOST='address-change-db-patroni' if patroni else disposable,
         DB_NAME='address_change' if patroni else 'app',
         DB_RUNTIME_SECRET='address-change-db-runtime' if patroni else disposable,
@@ -48,7 +47,13 @@ def backend(environment):
         VAULT_ROLE='b5cfc6-prod' if environment == 'prod' else 'b5cfc6-nonprod',
         VAULT_S3_PATH=('b5cfc6-prod' if environment == 'prod' else 'b5cfc6-nonprod')
         + f'/data/address-change-api-{environment}/address-change-s3',
-    )[0]['spec']['template']
+    )
+    parameters.update(overrides)
+    return render('backend/openshift.deploy.yml', **parameters)
+
+
+def backend(environment):
+    return backend_objects(environment)[0]['spec']['template']
 
 
 def env(container):
@@ -57,6 +62,21 @@ def env(container):
 
 @unittest.skipUnless(OC, 'OpenShift CLI is required')
 class DatabaseTemplates(unittest.TestCase):
+    def test_retention_is_suspended_for_recovery_and_defaults_remain_compatible(self):
+        for suspended in ('true', 'false'):
+            objects = backend_objects('test', DATA_PURGE_JOB_SUSPEND=suspended, FLAT_FILE_JOB_SUSPEND='true')
+            jobs = {item['metadata']['name']: item for item in objects if item['kind'] == 'CronJob'}
+            self.assertEqual(jobs['address-change-test-data-purge']['spec']['suspend'], suspended == 'true')
+            self.assertTrue(jobs['address-change-test-flat-files']['spec']['suspend'])
+        default = next(item for item in backend_objects('test')
+                       if item['metadata']['name'] == 'address-change-test-data-purge')
+        self.assertFalse(default['spec']['suspend'])
+
+    def test_maximum_recovery_target_keeps_worker_names_within_cronjob_limit(self):
+        jobs = [item for item in backend_objects('a' * 26) if item['kind'] == 'CronJob']
+        self.assertEqual(len(jobs), 2)
+        self.assertTrue(all(len(item['metadata']['name']) == 52 for item in jobs))
+
     def test_patroni_credentials_and_schema(self):
         for target in ('test', 'prod'):
             with self.subTest(target=target):

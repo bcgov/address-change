@@ -29,6 +29,8 @@ kind: Job
 metadata:
   # Each attempt gets its own name so failed/active Jobs can retain their logs.
   name: {{ .Release.Name | trunc 30 | trimSuffix "-" }}-recover-{{ $target | sha256sum | trunc 10 }}-{{ randAlphaNum 8 | lower }}
+  labels:
+    {{- include "ac-backup.labels" . | nindent 4 }}
 spec:
   backoffLimit: 0
   activeDeadlineSeconds: {{ .Values.recovery.activeDeadlineSeconds }}
@@ -105,7 +107,11 @@ spec:
         - name: s3-client
           emptyDir: {}
         - name: scripts
+          {{- if .Values.recovery.standaloneScripts }}
+          configMap: {name: {{ .Release.Name | trunc 30 }}-scripts-{{ .Values.recovery.attempt }}}
+          {{- else }}
           configMap: {name: {{ .Release.Name }}-s3-operations}
+          {{- end }}
         - name: staging
           emptyDir: {sizeLimit: {{ .Values.s3.stagingSize }}}
 {{- end }}

@@ -6,7 +6,7 @@ on:
       operation:
         description: Database operation
         type: choice
-        options: [provision-patroni, configure-patroni, bootstrap, deploy-backup, recover]
+        options: [provision-patroni, configure-patroni, bootstrap, deploy-backup, recover, inspect-backup]
         default: bootstrap
         required: true
       environment:
@@ -14,6 +14,14 @@ on:
         type: choice
         options: [test, prod]
         required: true
+      namespace:
+        description: Optional destination namespace
+        type: string
+        default: ""
+      patroni_values_file:
+        description: Optional reviewed tracked YAML under helm/ for Patroni provisioning/configuration
+        type: string
+        default: ""
       recovery_database:
         description: Target database (unused for new-database; bootstrapped application DB for existing-empty)
         type: string
@@ -26,15 +34,27 @@ on:
         description: Exact S3 archive filename (blank selects latest)
         type: string
   workflow_call:
+    outputs:
+      archive:
+        description: Pinned archive filename from inspect-backup
+        value: ${{ jobs.database.outputs.archive }}
     inputs:
       operation:
-        description: provision-patroni, configure-patroni, bootstrap, deploy-backup, or recover
+        description: provision-patroni, configure-patroni, bootstrap, deploy-backup, recover, or inspect-backup
         type: string
         required: true
       environment:
         description: Target environment (test or prod)
         type: string
         required: true
+      namespace:
+        description: Optional destination namespace
+        type: string
+        default: ""
+      patroni_values_file:
+        description: Optional reviewed tracked YAML under helm/ for Patroni provisioning/configuration
+        type: string
+        default: ""
       recovery_database:
         description: Target database for recovery
         type: string
@@ -78,7 +98,7 @@ jobs:
             *) echo '::error::environment must be test or prod'; exit 1 ;;
           esac
           case "$OPERATION" in
-            provision-patroni|configure-patroni|bootstrap|deploy-backup|recover) ;;
+            provision-patroni|configure-patroni|bootstrap|deploy-backup|recover|inspect-backup) ;;
             *) echo '::error::Unsupported database operation'; exit 1 ;;
           esac
           case "$RECOVERY_MODE" in
@@ -91,6 +111,8 @@ jobs:
           fi
   database:
     needs: [validate]
+    outputs:
+      archive: ${{ steps.operation.outputs.archive }}
     runs-on: ubuntu-26.04
     permissions:
       contents: read
@@ -102,30 +124,26 @@ jobs:
       RECOVERY_DATABASE: ${{ inputs.recovery_database }}
       RECOVERY_MODE: ${{ inputs.recovery_mode }}
       RECOVERY_ARCHIVE: ${{ inputs.recovery_archive }}
-      OC_NAMESPACE: ${{ vars.OC_NAMESPACE }}
+      OC_NAMESPACE: ${{ inputs.namespace || vars.OC_NAMESPACE }}
+      PATRONI_VALUES_FILE: ${{ inputs.patroni_values_file }}
       OC_SERVER: ${{ vars.OC_SERVER }}
       S3_ENDPOINT: ${{ vars.S3_ENDPOINT }}
       S3_BUCKET: ${{ vars.S3_BUCKET }}
       S3_PREFIX: ${{ vars.S3_PREFIX }}
       S3_REGION: ${{ vars.S3_REGION }}
+      VAULT_ROLE: ${{ vars.VAULT_ROLE }}
+      VAULT_SERVICE_ACCOUNT: ${{ vars.VAULT_SERVICE_ACCOUNT }}
+      VAULT_DATABASE_PATH: ${{ vars.VAULT_DATABASE_PATH }}
+      VAULT_APP_PATH: ${{ vars.VAULT_APP_PATH }}
       VAULT_S3_PATH: ${{ vars.VAULT_S3_PATH }}
+      VAULT_APP_S3_PATH: ${{ vars.VAULT_APP_S3_PATH }}
+      VAULT_NAMESPACE: ${{ vars.VAULT_NAMESPACE }}
+      VAULT_AUTH_PATH: ${{ vars.VAULT_AUTH_PATH }}
     steps:
       - uses: actions/checkout@v7
-      - name: Install Helm and OpenShift clients
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP"
-          helm_archive=helm-v4.3.1-linux-amd64.tar.gz
-          curl -fsSLO "https://get.helm.sh/$helm_archive"
-          curl -fsSLO "https://get.helm.sh/$helm_archive.sha256sum"
-          sha256sum --check "$helm_archive.sha256sum"
-          tar -xzf "$helm_archive" linux-amd64/helm
-          install -m 755 linux-amd64/helm "$RUNNER_TEMP/helm"
-          curl -fsSL https://mirror.openshift.com/pub/openshift-v4/clients/ocp/stable/openshift-client-linux.tar.gz |
-            tar -xz -C "$RUNNER_TEMP" oc
-          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/setup-database-tools
       - name: Run database operation
+        id: operation
         env:
           OC_TOKEN: ${{ secrets.OC_TOKEN }}
           KUBECONFIG: ${{ runner.temp }}/address-change-kubeconfig
