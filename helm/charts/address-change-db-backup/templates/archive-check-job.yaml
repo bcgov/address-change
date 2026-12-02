@@ -1,0 +1,59 @@
+{{- if .Values.archiveCheck.enabled }}
+{{- $vault := include "ac-db.archive.vault" . | fromJson }}
+{{- $storage := index .Values "backup-storage" }}
+{{- if or $storage.enabled (not .Values.vault.enabled) }}
+{{- fail "archive inspection requires Vault and S3 mode" }}
+{{- end }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name | trunc 30 }}-inspect-{{ .Values.recovery.attempt }}
+  labels:
+    {{- include "ac-backup.labels" . | nindent 4 }}
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: {{ .Values.recovery.activeDeadlineSeconds }}
+  template:
+    metadata:
+      annotations:
+        {{- include "ac-db.vault.annotations" (merge (dict "root" .) $vault) | nindent 8 }}
+        {{- include "ac-db.vault.tokenAnnotation" . | nindent 8 }}
+      labels:
+        {{- include "ac-backup.labels" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ .Values.vault.serviceAccountName }}
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      securityContext:
+        {{- toYaml $storage.podSecurityContext | nindent 8 }}
+      initContainers:
+        {{- include "ac-backup.s3ClientInit" . | nindent 8 }}
+      containers:
+        - name: restore
+          image: "{{ $storage.image.repository }}:{{ $storage.image.tag }}"
+          securityContext:
+            {{- toYaml $storage.securityContext | nindent 12 }}
+          command: [/bin/bash, -ec]
+          args:
+            - |
+              {{- include "ac-db.vault.load" $vault | nindent 14 }}
+              exec /bin/bash /ac-backup/s3-operations.sh inspect
+          env:
+            {{- include "ac-backup.s3Env" . | nindent 12 }}
+            - name: RECOVERY_OBJECT
+              value: {{ .Values.recovery.object | quote }}
+          resources:
+            {{- toYaml $storage.resources | nindent 12 }}
+          volumeMounts:
+            - {name: s3-client, mountPath: /s3-client, readOnly: true}
+            - {name: scripts, mountPath: /ac-backup, readOnly: true}
+            - {name: staging, mountPath: /backups}
+      volumes:
+        {{- include "ac-db.vault.tokenVolume" . | nindent 8 }}
+        - name: s3-client
+          emptyDir: {}
+        - name: scripts
+          configMap: {name: {{ .Release.Name | trunc 30 }}-scripts-{{ .Values.recovery.attempt }}}
+        - name: staging
+          emptyDir: {sizeLimit: {{ .Values.s3.stagingSize }}}
+{{- end }}

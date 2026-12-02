@@ -5,6 +5,35 @@ app.kubernetes.io/part-of: address-change
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end -}}
 
+{{- define "ac-backup.databaseAccess" -}}
+podSelector:
+  matchLabels:
+    {{- toYaml .Values.networkPolicy.patroniPodSelector | nindent 4 }}
+policyTypes: [Ingress]
+ingress:
+  - from:
+      - podSelector:
+          matchLabels:
+            app.kubernetes.io/name: {{ ternary "backup-storage" "address-change-db-backup-s3" (index .Values "backup-storage").enabled }}
+            app.kubernetes.io/instance: {{ .Release.Name }}
+      - podSelector:
+          matchLabels:
+            {{- include "ac-backup.labels" . | nindent 12 }}
+    ports:
+      - protocol: TCP
+        port: {{ .Values.database.port }}
+{{- end -}}
+
+{{- define "ac-backup.operationScripts" -}}
+s3-operations.sh: |
+  {{- .Files.Get "files/s3-operations.sh" | nindent 2 }}
+recovery-grants.sql: |
+  {{- .Files.Get "files/recovery-grants.sql" | trimSuffix "\n" | nindent 2 }}
+  {{- include "address-change-db-permissions.grants" . | nindent 2 }}
+recovery-prepare.sql: |
+  {{- .Files.Get "files/recovery-prepare.sql" | trimSuffix "\n" | nindent 2 }}
+{{- end -}}
+
 {{- define "ac-backup.s3Env" -}}
 - name: VAULT_ENABLED
   value: {{ .Values.vault.enabled | quote }}

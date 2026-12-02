@@ -174,6 +174,49 @@ pg_dump() { case " $* " in *" --schema=address_change --strict-names "*) ;; *) e
             self.assertLessEqual(len(name), 63)
             self.assertRegex(name, r'^[a-z0-9][a-z0-9-]*[a-z0-9]$')
 
+    def test_standalone_inspection_and_recovery_need_no_backup_deployment(self):
+        base = ['--set', 'backup-storage.enabled=false', '--set', 's3.endpoint=https://fixture.invalid',
+                '--set', 's3.bucket=fixture', '--set', 'vault.enabled=true', '--set', 'vault.role=fixture',
+                '--set', 'vault.databasePath=fixture/data/db', '--set', 'vault.s3Path=fixture/data/s3',
+                '--set', 'recovery.standaloneScripts=true', '--set', 'recovery.attempt=fixture12345']
+        for template, flags in [('archive-check-job.yaml', ['--set', 'archiveCheck.enabled=true']),
+                                ('recovery-job.yaml', ['--set', 'recovery.enabled=true', '--set', 'recovery.database=recovered'])]:
+            with self.subTest(template=template):
+                policy = ['--show-only', 'templates/operation-networkpolicy.yaml'] if template == 'recovery-job.yaml' else []
+                objects = render(extra=[*base, *flags, '--show-only', 'templates/operation-scripts.yaml',
+                                        '--show-only', f'templates/{template}', *policy])
+                expected = {'ConfigMap', 'Job', 'NetworkPolicy'} if policy else {'ConfigMap', 'Job'}
+                self.assertEqual({o['kind'] for o in objects}, expected)
+                config = next(o for o in objects if o['kind'] == 'ConfigMap')
+                job = next(o for o in objects if o['kind'] == 'Job')
+                volume = next(v for v in job['spec']['template']['spec']['volumes'] if v['name'] == 'scripts')
+                self.assertEqual(volume['configMap']['name'], config['metadata']['name'])
+                self.assertIn('recovery-prepare.sql', config['data'])
+                if policy:
+                    access = next(o for o in objects if o['kind'] == 'NetworkPolicy')
+                    selectors = [p['podSelector']['matchLabels'] for p in access['spec']['ingress'][0]['from']]
+                    labels = job['spec']['template']['metadata']['labels']
+                    self.assertTrue(any(all(labels.get(k) == v for k, v in s.items()) for s in selectors))
+
+    def test_environment_inspection_checks_all_vault_groups(self):
+        objects = render(extra=['--set', 'backup-storage.enabled=false',
+            '--set', 's3.endpoint=https://fixture.invalid', '--set', 's3.bucket=fixture',
+            '--set', 'vault.enabled=true', '--set', 'vault.role=fixture',
+            '--set', 'vault.databasePath=fixture/data/db', '--set', 'vault.s3Path=fixture/data/backup-s3',
+            '--set', 'vault.appPath=fixture/data/app', '--set', 'vault.appS3Path=fixture/data/app-s3',
+            '--set', 'archiveCheck.enabled=true', '--set', 'archiveCheck.validateEnvironment=true',
+            '--set', 'recovery.attempt=fixture12345', '--show-only', 'templates/archive-check-job.yaml'])
+        job = next(o for o in objects if o['kind'] == 'Job')
+        pod = job['spec']['template']
+        annotations = '\n'.join(str(v) for v in pod['metadata']['annotations'].values())
+        for leaf in ['patroni-superuser', 'patroni-admin', 'patroni-replication', 'migration', 'runtime', 'backup']:
+            self.assertIn(f'fixture/data/db/{leaf}', annotations)
+        self.assertIn('fixture/data/backup-s3', annotations)
+        self.assertIn('fixture/data/app-s3', annotations)
+        self.assertIn('fixture/data/app', annotations)
+        for field in ['CHECK_ENCRYPTION', 'CHECK_SFTP', 'CHECK_APP_S3_3', 'CHECK_PASSWORD_5']:
+            self.assertIn(field, annotations)
+
     def test_existing_empty_recovery_requires_explicit_mode_and_application_target(self):
         base = ['--set', 'backup-storage.enabled=false', '--set', 's3.endpoint=https://fixture.invalid',
                 '--set', 's3.bucket=fixture', '--set', 'recovery.enabled=true']
