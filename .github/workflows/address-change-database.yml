@@ -18,6 +18,10 @@ on:
         description: Optional destination namespace
         type: string
         default: ""
+      patroni_values_file:
+        description: Optional reviewed tracked YAML under helm/ for Patroni provisioning/configuration
+        type: string
+        default: ""
       recovery_database:
         description: Target database (unused for new-database; bootstrapped application DB for existing-empty)
         type: string
@@ -45,6 +49,10 @@ on:
         required: true
       namespace:
         description: Optional destination namespace
+        type: string
+        default: ""
+      patroni_values_file:
+        description: Optional reviewed tracked YAML under helm/ for Patroni provisioning/configuration
         type: string
         default: ""
       recovery_database:
@@ -117,6 +125,7 @@ jobs:
       RECOVERY_MODE: ${{ inputs.recovery_mode }}
       RECOVERY_ARCHIVE: ${{ inputs.recovery_archive }}
       OC_NAMESPACE: ${{ inputs.namespace || vars.OC_NAMESPACE }}
+      PATRONI_VALUES_FILE: ${{ inputs.patroni_values_file }}
       OC_SERVER: ${{ vars.OC_SERVER }}
       S3_ENDPOINT: ${{ vars.S3_ENDPOINT }}
       S3_BUCKET: ${{ vars.S3_BUCKET }}

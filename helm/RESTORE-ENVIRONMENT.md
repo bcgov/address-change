@@ -81,7 +81,9 @@ The workflow performs these stages in order:
    suspend CronJobs, recheck their Jobs, stop writers, and delete owned resources.
    Remove the three database Helm releases and delete Patroni PVCs last.
 4. Provision Patroni, bootstrap credentials/grants from Vault, and restore into
-   the empty `address_change` database with `existing-empty` mode.
+   the empty `address_change` database with `existing-empty` mode. These are three
+   separate jobs, each calling the reusable database operations workflow after
+   the dedicated teardown job succeeds.
 5. Call the existing reusable application deployment. Flyway runs against the
    restored database. Keep scheduled flat-file deliveries suspended.
 6. Deploy database backups, check all three deployments, create a fresh S3 backup,
@@ -198,12 +200,34 @@ flat-file CronJob suspended. Do not bypass the lock just to make deployment gree
 Inspect the failed stage, Job logs, and resource status first. A failed backup
 verification retains the recovered application/database and the lock.
 
-GitHub's **Re-run failed jobs** can resume after fixing a problem. A rerun of the
-rebuild job performs teardown again, destroying any partial recovery; it still
-uses the original workflow inputs, and a blank archive is selected again. Supply
-an exact filename for repeatable recovery. **Re-run all jobs** also repeats the
-destructive stages. Review/delete terminal or stuck recovery Jobs as appropriate;
-the teardown refuses active/pending Jobs.
+After a successful teardown, use GitHub's **Re-run failed jobs** after reviewing
+and fixing the failure. Provisioning, bootstrap, restore, application deployment,
+and backup verification run as separate jobs. Successful earlier jobs are not
+repeated, so a failed restore does not delete or reprovision the database again.
+The resumed jobs receive the same namespace and exact archive filename selected
+by the original successful teardown job; a blank archive input is not resolved
+again during those retries.
+
+Teardown is permitted only on the **first attempt** of a workflow run. Both
+**Re-run all jobs** and retrying a failed teardown job are refused before the
+teardown job uses deployment credentials, inspects archives, or deletes anything.
+The deletion function independently enforces the same first-attempt guard. This
+also means that a preflight-only failure requires a new workflow invocation.
+
+| Failed stage | Next action |
+| --- | --- |
+| Preflight/teardown | Inspect the current state and any retained Lease, then start a new explicitly confirmed run if another reset is appropriate |
+| Patroni provisioning | Review any partially installed Helm release; provisioning remains install-only and will not silently overwrite it |
+| Bootstrap or restore | Fix the cause, then use **Re-run failed jobs**; the successful teardown/provisioning stages stay complete |
+| Application or backup | Fix the cause, then use **Re-run failed jobs**; the restored database is retained |
+
+A new invocation is a new destructive reset, not a resume: it requires namespace
+confirmation again and can erase a partially recovered database. Choose an exact
+archive when deliberately starting over. Review/delete terminal or stuck recovery
+Jobs as appropriate; the teardown refuses active/pending Jobs.
+If a restore Job actually completed but the workflow lost its status, inspect it
+before retrying: `existing-empty` deliberately refuses a second restore into the
+now-populated target. It will not empty that target to make a retry succeed.
 
 Restore runs serialized in the workflow concurrency queue do not block the
 current owner. Approval-waiting restores and queued/waiting application/database

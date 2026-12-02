@@ -66,11 +66,11 @@ jobs:
           [[ "$IMAGE_TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]
           [[ -z "$ARCHIVE" || "$ARCHIVE" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*[.]sql[.]gz$ ]]
 
-  rebuild:
+  teardown:
     needs: [validate]
     environment: ${{ inputs.environment }}
     runs-on: ubuntu-26.04
-    timeout-minutes: 240
+    timeout-minutes: 150
     permissions:
       contents: read
       actions: read
@@ -110,7 +110,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Confirm destination before using deployment credentials
+      - name: Confirm first-attempt teardown and destination before using deployment credentials
         id: destination
         run: python3 .github/scripts/restore-environment.py validate
       - uses: ./.github/actions/setup-database-tools
@@ -150,35 +150,66 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 .github/scripts/restore-environment.py teardown
-      - name: Provision, bootstrap, and restore the pinned archive
-        shell: bash
-        env:
-          OC_TOKEN: ${{ secrets.OC_TOKEN }}
-          RECOVERY_ARCHIVE: ${{ steps.archive.outputs.archive }}
-          RECOVERY_DATABASE: address_change
-          RECOVERY_MODE: existing-empty
-        run: |
-          set -euo pipefail
-          OPERATION=provision-patroni bash .github/scripts/address-change-database.sh
-          OPERATION=bootstrap bash .github/scripts/address-change-database.sh
-          OPERATION=recover bash .github/scripts/address-change-database.sh
+
+  # Each recovery phase is a separate job: retrying a failed restore must not
+  # repeat a successful teardown, provisioning, or bootstrap.
+  rebuild:
+    name: Provision replacement Patroni
+    needs: [teardown]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/address-change-database.yml
+    with:
+      operation: provision-patroni
+      environment: ${{ inputs.environment }}
+      namespace: ${{ needs.teardown.outputs.namespace }}
+      patroni_values_file: ${{ inputs.patroni_values_file }}
+    secrets:
+      OC_TOKEN: ${{ secrets.OC_TOKEN }}
+
+  bootstrap:
+    needs: [teardown, rebuild]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/address-change-database.yml
+    with:
+      operation: bootstrap
+      environment: ${{ inputs.environment }}
+      namespace: ${{ needs.teardown.outputs.namespace }}
+    secrets:
+      OC_TOKEN: ${{ secrets.OC_TOKEN }}
+
+  recover:
+    needs: [teardown, bootstrap]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/address-change-database.yml
+    with:
+      operation: recover
+      environment: ${{ inputs.environment }}
+      namespace: ${{ needs.teardown.outputs.namespace }}
+      recovery_archive: ${{ needs.teardown.outputs.archive }}
+      recovery_database: address_change
+      recovery_mode: existing-empty
+    secrets:
+      OC_TOKEN: ${{ secrets.OC_TOKEN }}
 
   application:
-    needs: [rebuild]
+    needs: [teardown, recover]
     permissions:
       contents: read
     uses: ./.github/workflows/reusable-deploy.yml
     with:
       environment: ${{ inputs.environment }}
-      namespace: ${{ needs.rebuild.outputs.namespace }}
-      target: ${{ needs.rebuild.outputs.target }}
+      namespace: ${{ needs.teardown.outputs.namespace }}
+      target: ${{ needs.teardown.outputs.target }}
       tag: ${{ inputs.image_tag }}
       force_suspend_jobs: true
     secrets:
       oc_token: ${{ secrets.OC_TOKEN }}
 
   backup:
-    needs: [rebuild, application]
+    needs: [teardown, application]
     environment: ${{ inputs.environment }}
     runs-on: ubuntu-26.04
     timeout-minutes: 90
@@ -186,16 +217,16 @@ jobs:
       contents: read
     env:
       TARGET_ENV: ${{ inputs.environment }}
-      OC_NAMESPACE: ${{ needs.rebuild.outputs.namespace }}
+      OC_NAMESPACE: ${{ needs.teardown.outputs.namespace }}
       OC_SERVER: ${{ vars.OC_SERVER }}
-      DEPLOYMENT_TARGET: ${{ needs.rebuild.outputs.target }}
+      DEPLOYMENT_TARGET: ${{ needs.teardown.outputs.target }}
       IMAGE_TAG: ${{ inputs.image_tag }}
       CONFIRM_NAMESPACE: ${{ inputs.confirm_namespace }}
       S3_ENDPOINT: ${{ vars.S3_ENDPOINT }}
       S3_BUCKET: ${{ vars.S3_BUCKET }}
-      # Recovery reads the original prefix in rebuild. Only this job writes to
+      # Recovery reads the original prefix. Only this job writes to
       # the validated destination prefix; parallel restores cannot reuse it.
-      S3_PREFIX: ${{ needs.rebuild.outputs.backup_prefix }}
+      S3_PREFIX: ${{ needs.teardown.outputs.backup_prefix }}
       S3_REGION: ${{ vars.S3_REGION }}
       VAULT_ROLE: ${{ vars.VAULT_ROLE }}
       VAULT_SERVICE_ACCOUNT: ${{ vars.VAULT_SERVICE_ACCOUNT }}
@@ -221,7 +252,7 @@ jobs:
 
   result:
     if: always()
-    needs: [validate, rebuild, application, backup]
+    needs: [validate, teardown, rebuild, bootstrap, recover, application, backup]
     runs-on: ubuntu-26.04
     timeout-minutes: 2
     steps:
@@ -229,13 +260,13 @@ jobs:
         shell: bash
         env:
           RESULT: ${{ needs.backup.result }}
-          NAMESPACE: ${{ needs.rebuild.outputs.namespace }}
-          ARCHIVE: ${{ needs.rebuild.outputs.archive }}
-          BACKUP_PREFIX: ${{ needs.rebuild.outputs.backup_prefix }}
+          NAMESPACE: ${{ needs.teardown.outputs.namespace }}
+          ARCHIVE: ${{ needs.teardown.outputs.archive }}
+          BACKUP_PREFIX: ${{ needs.teardown.outputs.backup_prefix }}
         run: |
           set -euo pipefail
           printf 'Destination: %s\nPinned archive: %s\nDestination backup prefix: %s\nResult: %s\n' "$NAMESPACE" "$ARCHIVE" "$BACKUP_PREFIX" "$RESULT" >> "$GITHUB_STEP_SUMMARY"
           if [[ "$RESULT" != success ]]; then
-            echo 'Recovery did not finish. If teardown started, the maintenance Lease is intentionally retained. Review the failure before retrying or releasing it.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'Recovery did not finish. If teardown started, the maintenance Lease is intentionally retained. Retry failed recovery jobs after review; teardown refuses reruns. A fresh destructive reset requires a new invocation and namespace confirmation.' >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi

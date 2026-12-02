@@ -16,7 +16,7 @@ spec = importlib.util.spec_from_file_location('restore', ROOT / '.github/scripts
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 ENV = dict(OC_NAMESPACE='b5cfc6-test', TARGET_ENV='test', DEPLOYMENT_TARGET='test',
-           CONFIRM_NAMESPACE='b5cfc6-test', GITHUB_RUN_ID='123', IMAGE_TAG='115',
+           CONFIRM_NAMESPACE='b5cfc6-test', GITHUB_RUN_ID='123', GITHUB_RUN_ATTEMPT='1', IMAGE_TAG='115',
            GITHUB_REPOSITORY='bcgov/address-change', CONFIGURED_NAMESPACE='b5cfc6-test',
            S3_PREFIX='address_change_db_backups', BACKUP_PREFIX='',
            PATRONI_VALUES_FILE='helm/charts/patroni/values.yaml')
@@ -124,6 +124,25 @@ class RestoreEnvironmentTests(unittest.TestCase):
             runner.teardown()
         self.assertEqual(runner.holder, '999')
         self.assertFalse(any(c[0] in ('delete', 'create') for c in runner.calls))
+
+    def test_teardown_reruns_refuse_before_cluster_access_or_partial_recovery_deletion(self):
+        recovered = [resource('StatefulSet', 'address-change-db-patroni',
+                              {'app.kubernetes.io/instance': 'address-change-db'})]
+        for attempt in ('2', '3', 'invalid'):
+            with self.subTest(attempt=attempt), patch.dict(os.environ, dict(GITHUB_RUN_ATTEMPT=attempt)):
+                runner = FakeRestore(recovered, holder='123')
+                with self.assertRaisesRegex(ValueError, 'Teardown cannot be rerun'):
+                    runner.teardown()
+                self.assertEqual(runner.calls, [])
+                self.assertEqual(runner.items, recovered)
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'outputs'
+            env = dict(os.environ, GITHUB_RUN_ATTEMPT='2', GITHUB_OUTPUT=str(output))
+            result = subprocess.run(['python3', '.github/scripts/restore-environment.py', 'validate'],
+                                    cwd=ROOT, env=env, text=True, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('Teardown cannot be rerun', result.stderr)
+            self.assertFalse(output.exists())
 
     def test_unlabelled_cronjob_jobs_are_guarded_by_owner_uid(self):
         cron = resource('CronJob', 'address-change-test-flat-files', {'app': 'address-change-test'})
@@ -429,7 +448,9 @@ esac
 
             with patch.object(runner, 'oc', side_effect=fake_oc):
                 if uploaded.startswith('BACKUP_UPLOADED=2026'):
-                    runner.finish()
+                    # Backup-only retry after a later-stage failure remains safe.
+                    with patch.dict(os.environ, dict(GITHUB_RUN_ATTEMPT='2')):
+                        runner.finish()
                     verify = next(c for c in calls if c[0] == 'exec' and c[-2] == 'verify')
                     self.assertEqual(verify[-1], '2026-12-01-fresh.sql.gz')
                     self.assertTrue(any(c[:2] == ('delete', 'lease') for c in calls))
@@ -485,19 +506,31 @@ esac
 
     def test_parent_pins_archive_before_teardown_and_deploys_app_after_restore(self):
         flow = yaml.load((ROOT / '.github/workflows/restore-environment.yml').read_text(), Loader=yaml.BaseLoader)
-        steps = flow['jobs']['rebuild']['steps']
+        jobs = flow['jobs']
+        steps = jobs['teardown']['steps']
         inspect = next(i for i, s in enumerate(steps) if s.get('id') == 'archive')
         teardown = next(i for i, s in enumerate(steps) if s.get('run', '').endswith('teardown'))
-        restore = next(s for s in steps if 'OPERATION=recover' in s.get('run', ''))
         plan = next(i for i, s in enumerate(steps) if s.get('env', {}).get('PATRONI_PLAN_ONLY') == 'true')
         self.assertLess(inspect, teardown)
         self.assertLess(plan, teardown)
-        self.assertEqual(restore['env']['RECOVERY_ARCHIVE'], '${{ steps.archive.outputs.archive }}')
-        self.assertEqual(flow['jobs']['application']['needs'], ['rebuild'])
-        self.assertEqual(flow['jobs']['application']['with']['force_suspend_jobs'], 'true')
-        self.assertEqual(flow['jobs']['backup']['needs'], ['rebuild', 'application'])
-        self.assertEqual(flow['jobs']['rebuild']['env']['S3_PREFIX'], '${{ vars.S3_PREFIX }}')
-        self.assertEqual(flow['jobs']['backup']['env']['S3_PREFIX'], '${{ needs.rebuild.outputs.backup_prefix }}')
+        self.assertEqual(jobs['rebuild']['needs'], ['teardown'])
+        self.assertEqual(jobs['bootstrap']['needs'], ['teardown', 'rebuild'])
+        self.assertEqual(jobs['recover']['needs'], ['teardown', 'bootstrap'])
+        for job, operation in [('rebuild', 'provision-patroni'), ('bootstrap', 'bootstrap'), ('recover', 'recover')]:
+            self.assertEqual(jobs[job]['uses'], './.github/workflows/address-change-database.yml')
+            self.assertEqual(jobs[job]['with']['operation'], operation)
+            self.assertEqual(jobs[job]['with']['namespace'], '${{ needs.teardown.outputs.namespace }}')
+        self.assertEqual(jobs['rebuild']['with']['patroni_values_file'], '${{ inputs.patroni_values_file }}')
+        self.assertEqual(jobs['teardown']['env']['PATRONI_VALUES_FILE'], '${{ inputs.patroni_values_file }}')
+        self.assertEqual(jobs['recover']['with']['recovery_archive'], '${{ needs.teardown.outputs.archive }}')
+        self.assertEqual(jobs['recover']['with']['recovery_database'], 'address_change')
+        self.assertEqual(jobs['recover']['with']['recovery_mode'], 'existing-empty')
+        self.assertEqual(jobs['application']['needs'], ['teardown', 'recover'])
+        self.assertEqual(jobs['application']['with']['force_suspend_jobs'], 'true')
+        self.assertEqual(jobs['backup']['needs'], ['teardown', 'application'])
+        self.assertEqual(jobs['teardown']['env']['S3_PREFIX'], '${{ vars.S3_PREFIX }}')
+        self.assertEqual(jobs['backup']['env']['S3_PREFIX'], '${{ needs.teardown.outputs.backup_prefix }}')
+        self.assertEqual(set(jobs['result']['needs']), set(jobs) - {'result'})
         self.assertEqual(flow['on']['workflow_dispatch']['inputs']['resume_scheduled_jobs']['default'], 'false')
 
 

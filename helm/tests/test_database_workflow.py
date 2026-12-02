@@ -23,6 +23,7 @@ class DatabaseWorkflowTests(unittest.TestCase):
         secrets = WORKFLOW['on']['workflow_call']['secrets']
         self.assertEqual(set(secrets), {'OC_TOKEN'})
         self.assertEqual(secrets['OC_TOKEN']['required'], 'true')
+        self.assertEqual(WORKFLOW['jobs']['database']['env']['PATRONI_VALUES_FILE'], '${{ inputs.patroni_values_file }}')
 
     def test_credentials_and_environment_are_only_used_after_validation(self):
         validation = WORKFLOW['jobs']['validate']

@@ -211,8 +211,13 @@ class Restore:
                 self.oc('delete', f"{item['kind']}/{item['metadata']['name']}",
                         '--ignore-not-found', '--cascade=foreground', '--wait=true', '--timeout=10m')
 
+    def require_initial_teardown_attempt(self):
+        if os.environ.get('GITHUB_RUN_ATTEMPT', '1') != '1':
+            raise ValueError('Teardown cannot be rerun. Resume failed recovery jobs, or review state and start a new explicitly confirmed reset')
+
     def teardown(self):
         self.validate()
+        self.require_initial_teardown_attempt()
         self.acquire()
         # Once locked, new workflows refuse to start. Also reject workflows
         # already running before the lock was acquired, rather than racing them.
@@ -315,6 +320,9 @@ if __name__ == '__main__':
         restore.validate()
         command = sys.argv[1]
         if command == 'validate':
+            # This CLI stage belongs to the destructive teardown job. Refuse
+            # reruns before archive inspection or any use of deployment credentials.
+            restore.require_initial_teardown_attempt()
             backup_prefix = restore.backup_destination_prefix()
             with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
                 output.write(f'namespace={restore.namespace}\ntarget={restore.target}\nbackup_prefix={backup_prefix}\n')

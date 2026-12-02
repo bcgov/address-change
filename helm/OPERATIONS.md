@@ -9,6 +9,10 @@ For destructive teardown and full application/database rebuild, use
 It checks and pins the archive before teardown, restores before Flyway, and
 deploys/verifies backups last. It requires explicit namespace confirmation and an
 isolated destination `backup_prefix` for alternate namespaces/application targets.
+Teardown runs separately from provisioning, bootstrap, restore, app deployment,
+and backups. Use **Re-run failed jobs** to resume later failures. Teardown itself
+refuses reruns, including **Re-run all jobs**; another wipe needs a fresh invocation
+and namespace confirmation.
 
 | Component | Source | Helm release |
 | --- | --- | --- |
@@ -158,6 +162,7 @@ and environment settings use the caller's repository context.
 | `operation` | Yes | `provision-patroni`, `configure-patroni`, `bootstrap`, `deploy-backup`, `recover`, `inspect-backup` |
 | `environment` | Yes | `test`, `prod` |
 | `namespace` | No | Destination override; blank uses environment `OC_NAMESPACE` |
+| `patroni_values_file` | No | Reviewed tracked YAML under `helm/` for Patroni provision/configure; the restore parent passes the same file it checked before teardown |
 | `recovery_database` | For `recover` | Target name |
 | `recovery_mode` | No | `new-database` (default), `existing-empty` |
 | `recovery_archive` | No | Exact archive filename; blank selects latest |
