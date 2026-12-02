@@ -5,7 +5,7 @@ import { AlertBanner, Button } from '@bcgov/design-system-react-components'
 import { useAuth } from '@/auth/auth-context'
 import { zodResolver } from '@/utils/zod-resolver'
 import { splitAddress, type AddressSuggestion } from '@/service/geocoder'
-import { submitAddressChange } from './api'
+import { submitAddressChange, type AddressChangeRequestBody } from './api'
 import {
   addressChangeFormSchema,
   areFieldsValid,
@@ -59,12 +59,29 @@ type Failure = {
   canEdit?: boolean
 }
 
+type ProblemBody = {
+  detail?: unknown
+  message?: unknown
+  errors?: Array<{ message?: unknown }>
+}
+
+// Reads RFC 9457 problem details (`detail`, `errors[].message`) and NestJS `message` responses.
+const problemReason = (data: ProblemBody | undefined): string | undefined => {
+  if (!data || typeof data !== 'object') return undefined
+  const text = [data.detail, data.message].find(
+    (value): value is string => typeof value === 'string' && value.length > 0,
+  )
+  const fieldMessages = Array.isArray(data.errors)
+    ? data.errors.flatMap((e) => (typeof e?.message === 'string' ? [e.message] : []))
+    : []
+  if (!text) return fieldMessages.length ? fieldMessages.join('; ') : undefined
+  return fieldMessages.length ? `${text} (${fieldMessages.join('; ')})` : text
+}
+
 export const describeFailure = (err: unknown): Omit<Failure, 'failedAt'> => {
-  const response = (err as { response?: { status?: number; data?: { message?: unknown } } })
-    .response
+  const response = (err as { response?: { status?: number; data?: ProblemBody } }).response
   const status = response?.status
-  const serverMessage = response?.data?.message
-  const detail = typeof serverMessage === 'string' ? serverMessage : undefined
+  const detail = problemReason(response?.data)
   if (!response) {
     return {
       reason: 'We could not reach the service. Check your internet connection and try again.',
@@ -126,6 +143,7 @@ const AddressChangeForm: FC<Props> = ({
   })
   const [failureCount, setFailureCount] = useState(0)
   const draftIdRef = useRef(initialDraft?.requestId)
+  const requestBodyRef = useRef<AddressChangeRequestBody | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [isSaving, setIsSaving] = useState(false)
   const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null)
@@ -254,24 +272,37 @@ const AddressChangeForm: FC<Props> = ({
   const firstInvalidStep = (errors: Record<string, unknown>) =>
     fields.findIndex((names) => names.some((name) => name in errors))
 
+  // Retries resend the body built for the first attempt so a lookup failure can't alter the
+  // payload; it is rebuilt only after the user returns to editing.
+  const sendRequest = async (buildBody: () => Promise<AddressChangeRequestBody>) => {
+    setError(null)
+    setPhase('submitting')
+    try {
+      if (!requestBodyRef.current) requestBodyRef.current = await buildBody()
+      const ack = await submitAddressChange(requestBodyRef.current)
+      setRequestId(ack.requestId)
+      setSubmittedAt(new Date())
+      setPhase('done')
+      onSubmitted?.(ack.requestId)
+    } catch (err) {
+      setFailure({ ...describeFailure(err), failedAt: new Date() })
+      setFailureCount((count) => count + 1)
+      setPhase('failed')
+    }
+  }
+
+  const retry = () => {
+    const body = requestBodyRef.current
+    if (body) void sendRequest(async () => body)
+  }
+
   const submit = handleSubmit(
     async (values) => {
-      setError(null)
-      setPhase('submitting')
-      try {
+      requestBodyRef.current = null
+      await sendRequest(async () => {
         const oldParts = user.currentAddress ? await splitAddress(user.currentAddress) : null
-        const ack = await submitAddressChange(
-          toAddressChangeRequest(values, user, draft.idempotencyKey, oldParts),
-        )
-        setRequestId(ack.requestId)
-        setSubmittedAt(new Date())
-        setPhase('done')
-        onSubmitted?.(ack.requestId)
-      } catch (err) {
-        setFailure({ ...describeFailure(err), failedAt: new Date() })
-        setFailureCount((count) => count + 1)
-        setPhase('failed')
-      }
+        return toAddressChangeRequest(values, user, draft.idempotencyKey, oldParts)
+      })
     },
     (errors) => {
       const target = firstInvalidStep(errors as Record<string, unknown>)
@@ -296,8 +327,15 @@ const AddressChangeForm: FC<Props> = ({
         attempts={failureCount}
         canRetry={failure.canRetry}
         failedAt={failure.failedAt}
-        onEdit={failure.canEdit ? () => setPhase('editing') : undefined}
-        onRetry={() => void submit()}
+        onEdit={
+          failure.canEdit
+            ? () => {
+                requestBodyRef.current = null
+                setPhase('editing')
+              }
+            : undefined
+        }
+        onRetry={retry}
         onReturnHome={() => onReturnHome?.()}
         reason={failure.reason}
         referenceNumber={draftIdRef.current}

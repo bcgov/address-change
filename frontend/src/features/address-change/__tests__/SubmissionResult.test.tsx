@@ -24,6 +24,22 @@ describe('describeFailure', () => {
     })
   })
 
+  test('reads RFC 9457 problem details from the backend', () => {
+    const error = {
+      response: {
+        status: 400,
+        data: {
+          detail: 'Invalid request body',
+          errors: [{ message: 'Invalid value at /newAddress/postalCode' }],
+        },
+      },
+    }
+    expect(describeFailure(error)).toMatchObject({
+      reason: 'Invalid request body (Invalid value at /newAddress/postalCode)',
+      canEdit: true,
+    })
+  })
+
   test('408, 429 and 5xx errors are retryable', () => {
     for (const status of [408, 429, 500, 503]) {
       expect(describeFailure(httpError(status))).toMatchObject({ canRetry: true })
