@@ -14,10 +14,7 @@ const DRAFT_RETENTION_DAYS = 30
 const MS_PER_DAY = 24 * 60 * 60 * 1000
 
 const draftDaysRemaining = (updatedAt: string, now = Date.now()) =>
-  Math.max(
-    0,
-    DRAFT_RETENTION_DAYS - Math.floor((now - new Date(updatedAt).getTime()) / MS_PER_DAY),
-  )
+  Math.max(0, DRAFT_RETENTION_DAYS - Math.floor((now - new Date(updatedAt).getTime()) / MS_PER_DAY))
 
 const lastCompletedStep = (draftStep: number | null) =>
   draftStep && draftStep > 0 ? STEP_LABELS[Math.min(draftStep, STEP_LABELS.length) - 1] : 'None yet'
