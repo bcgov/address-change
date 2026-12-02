@@ -21,7 +21,7 @@ import LastSaved from './LastSaved'
 import StepIndicator from './StepIndicator'
 import {
   CollectionNoticeStep,
-  ConfirmationPanel,
+  SubmissionResultPanel,
   NewAddressStep,
   PartnersStep,
   ReviewInformationStep,
@@ -52,7 +52,46 @@ const STEP_TITLES = [
 ]
 const MAILING_ADDRESS_TITLE = 'Enter your mailing address'
 
+type Failure = {
+  failedAt: Date
+  reason?: string
+  canRetry: boolean
+  canEdit?: boolean
+}
+
+export const describeFailure = (err: unknown): Omit<Failure, 'failedAt'> => {
+  const response = (err as { response?: { status?: number; data?: { message?: unknown } } })
+    .response
+  const status = response?.status
+  const serverMessage = response?.data?.message
+  const detail = typeof serverMessage === 'string' ? serverMessage : undefined
+  if (!response) {
+    return {
+      reason: 'We could not reach the service. Check your internet connection and try again.',
+      canRetry: true,
+    }
+  }
+  if (status === 401 || status === 403) {
+    return {
+      reason: 'Your session has expired. Sign in again to continue.',
+      canRetry: false,
+    }
+  }
+  if (status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429) {
+    return {
+      reason: detail ?? 'Some of your details need correcting.',
+      canRetry: false,
+      canEdit: true,
+    }
+  }
+  return {
+    reason: detail ?? 'Our service is temporarily unavailable.',
+    canRetry: true,
+  }
+}
+
 export type InitialDraft = {
+  requestId?: string
   idempotencyKey: string
   step: number
   values: Record<string, unknown>
@@ -78,8 +117,15 @@ const AddressChangeForm: FC<Props> = ({
   const draftAnnouncedRef = useRef(Boolean(initialDraft))
   const [step, setStep] = useState(() => Math.min(Math.max(initialDraft?.step ?? 0, 0), LAST_STEP))
   const [addressPage, setAddressPage] = useState(0)
-  const [phase, setPhase] = useState<'editing' | 'submitting' | 'done'>('editing')
+  const [phase, setPhase] = useState<'editing' | 'submitting' | 'done' | 'failed'>('editing')
   const [requestId, setRequestId] = useState('')
+  const [submittedAt, setSubmittedAt] = useState(() => new Date())
+  const [failure, setFailure] = useState<Failure>({
+    failedAt: new Date(),
+    canRetry: true,
+  })
+  const [failureCount, setFailureCount] = useState(0)
+  const draftIdRef = useRef(initialDraft?.requestId)
   const [error, setError] = useState<string | null>(null)
   const [isSaving, setIsSaving] = useState(false)
   const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null)
@@ -115,7 +161,10 @@ const AddressChangeForm: FC<Props> = ({
 
   const fillAddress = (prefix: 'residentialAddress' | 'mailingAddress') => {
     return (suggestion: AddressSuggestion) => {
-      const options = { shouldDirty: true, shouldValidate: formState.isSubmitted }
+      const options = {
+        shouldDirty: true,
+        shouldValidate: formState.isSubmitted,
+      }
       setValue(`${prefix}.unit`, suggestion.unit, options)
       setValue(`${prefix}.streetNumber`, suggestion.streetNumber, options)
       setValue(`${prefix}.streetName`, suggestion.streetName, options)
@@ -137,6 +186,7 @@ const AddressChangeForm: FC<Props> = ({
     const snapshot = JSON.stringify(getValues())
     try {
       const savedId = await draft.save(target, getValues())
+      draftIdRef.current = savedId
       setSavedSnapshot(snapshot)
       setLastSavedAt(new Date())
       if (!draftAnnouncedRef.current) {
@@ -187,6 +237,7 @@ const AddressChangeForm: FC<Props> = ({
     const snapshot = JSON.stringify(values)
     try {
       const savedId = await draft.save(step, withValidFieldsOnly(values, fields[step]))
+      draftIdRef.current = savedId
       setSavedSnapshot(snapshot)
       setLastSavedAt(new Date())
       if (!draftAnnouncedRef.current) {
@@ -213,11 +264,13 @@ const AddressChangeForm: FC<Props> = ({
           toAddressChangeRequest(values, user, draft.idempotencyKey, oldParts),
         )
         setRequestId(ack.requestId)
+        setSubmittedAt(new Date())
         setPhase('done')
         onSubmitted?.(ack.requestId)
-      } catch {
-        setPhase('editing')
-        setError('We could not submit your request. Please try again.')
+      } catch (err) {
+        setFailure({ ...describeFailure(err), failedAt: new Date() })
+        setFailureCount((count) => count + 1)
+        setPhase('failed')
       }
     },
     (errors) => {
@@ -237,8 +290,30 @@ const AddressChangeForm: FC<Props> = ({
   )
 
   if (phase === 'submitting') return <SubmittingPanel />
+  if (phase === 'failed') {
+    return (
+      <SubmissionResultPanel
+        attempts={failureCount}
+        canRetry={failure.canRetry}
+        failedAt={failure.failedAt}
+        onEdit={failure.canEdit ? () => setPhase('editing') : undefined}
+        onRetry={() => void submit()}
+        onReturnHome={() => onReturnHome?.()}
+        reason={failure.reason}
+        referenceNumber={draftIdRef.current}
+        status="failed"
+      />
+    )
+  }
   if (phase === 'done') {
-    return <ConfirmationPanel onReturnHome={() => onReturnHome?.()} requestId={requestId} />
+    return (
+      <SubmissionResultPanel
+        onReturnHome={() => onReturnHome?.()}
+        referenceNumber={requestId}
+        status="success"
+        submittedAt={submittedAt}
+      />
+    )
   }
 
   const onFormSubmit = (event: React.FormEvent) => {

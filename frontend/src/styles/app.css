@@ -289,6 +289,54 @@ fieldset.app-card {
   width: 212px;
 }
 
+.bcds-Inline-Alert .result-alert-icon {
+  width: 50px;
+  height: 50px;
+  color: var(--support-border-color-success, #2e8540);
+}
+
+.bcds-Inline-Alert:has(.result-alert-title) {
+  gap: var(--layout-margin-medium);
+  padding-block: var(--layout-padding-large, 1.5rem);
+}
+
+.bcds-Inline-Alert .result-alert-icon-danger {
+  color: var(--support-border-color-danger, #d8292f);
+}
+
+.bcds-Inline-Alert .title.result-alert-title {
+  font-size: 28px;
+  font-weight: 400;
+  margin-bottom: var(--layout-margin-medium);
+}
+
+.bcds-Inline-Alert:has(.result-alert-title) p {
+  margin: 0;
+}
+
+.bcds-Inline-Alert:has(.result-alert-title) p + p {
+  margin-top: var(--layout-margin-xsmall, 0.25rem);
+}
+
+.result-next-steps {
+  margin-top: var(--layout-margin-xlarge, 2rem);
+}
+
+.result-next-steps h4 {
+  margin: 0 0 var(--layout-margin-small);
+  font-size: 24px;
+  font-weight: 700;
+}
+
+.result-next-steps p {
+  margin: 0 0 var(--layout-margin-medium);
+}
+
+.result-next-steps ul {
+  margin: 0 0 var(--layout-margin-medium);
+  padding-left: var(--layout-padding-large, 1.5rem);
+}
+
 .step-card .form-alert {
   margin-bottom: 0;
 }

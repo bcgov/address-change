@@ -29,6 +29,7 @@ const NewRequestPage: FC = () => {
         setState({
           status: 'ready',
           draft: {
+            requestId: response.requestId,
             idempotencyKey: response.idempotencyKey,
             step: response.draft.step,
             values: response.draft.values,

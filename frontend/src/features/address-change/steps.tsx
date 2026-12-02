@@ -53,10 +53,10 @@ export const CollectionNoticeStep: FC<{ control: FormControl }> = ({ control }) 
   </FormSection>
 )
 
-export const ReviewInformationStep: FC<{ control: FormControl; user: UserSummary }> = ({
-  control,
-  user,
-}) => (
+export const ReviewInformationStep: FC<{
+  control: FormControl
+  user: UserSummary
+}> = ({ control, user }) => (
   <FormSection
     description="Check that the information from your BC Services Card is correct."
     hideTitle
@@ -189,10 +189,10 @@ export const NewAddressStep: FC<{
   )
 }
 
-export const PartnersStep: FC<{ control: FormControl; notifyIcbc: boolean | null }> = ({
-  control,
-  notifyIcbc,
-}) => (
+export const PartnersStep: FC<{
+  control: FormControl
+  notifyIcbc: boolean | null
+}> = ({ control, notifyIcbc }) => (
   <>
     <FormSection hideTitle title="Partner details">
       <Controller
@@ -355,23 +355,133 @@ export const SubmittingPanel: FC = () => (
   />
 )
 
-export const ConfirmationPanel: FC<{ requestId: string; onReturnHome: () => void }> = ({
-  requestId,
-  onReturnHome,
-}) => (
-  <div className="app-card centered-card" role="status">
-    <h3>Your request has been submitted</h3>
-    <p>Your request ID is:</p>
-    <p className="request-id">{requestId}</p>
-    <p>Keep this ID for your records. You can track progress from the home page.</p>
-    <a
-      href="/address-change"
-      onClick={(event) => {
-        event.preventDefault()
-        onReturnHome()
-      }}
-    >
-      Return to home
-    </a>
-  </div>
+const formatSubmittedAt = (date: Date): string =>
+  `${date.toLocaleDateString('en-US', { month: 'long', day: '2-digit', year: 'numeric' })} at ${date.toLocaleTimeString(
+    'en-US',
+    { hour: '2-digit', minute: '2-digit', hour12: true },
+  )}`
+
+const CheckCircleIcon: FC = () => (
+  <svg
+    aria-hidden="true"
+    className="result-alert-icon"
+    fill="none"
+    height="50"
+    viewBox="0 0 24 24"
+    width="50"
+  >
+    <circle cx="12" cy="12" r="10.5" stroke="currentColor" strokeWidth="1.5" />
+    <path
+      d="M7 12.5l3.2 3.2L17 8.8"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="1.5"
+    />
+  </svg>
 )
+
+const ErrorCircleIcon: FC = () => (
+  <svg
+    aria-hidden="true"
+    className="result-alert-icon result-alert-icon-danger"
+    fill="none"
+    height="50"
+    viewBox="0 0 24 24"
+    width="50"
+  >
+    <circle cx="12" cy="12" r="10.5" stroke="currentColor" strokeWidth="1.5" />
+    <path d="M12 7v6" stroke="currentColor" strokeLinecap="round" strokeWidth="1.5" />
+    <circle cx="12" cy="16.5" fill="currentColor" r="1" />
+  </svg>
+)
+
+type SubmissionResultProps = {
+  onReturnHome: () => void
+  referenceNumber?: string
+} & (
+  | { status: 'success'; submittedAt: Date }
+  | {
+      status: 'failed'
+      failedAt: Date
+      reason?: string
+      canRetry?: boolean
+      attempts?: number
+      onRetry: () => void
+      onEdit?: () => void
+    }
+)
+
+export const SubmissionResultPanel: FC<SubmissionResultProps> = (props) => {
+  const { referenceNumber, onReturnHome } = props
+  const isSuccess = props.status === 'success'
+  const repeatedFailure = props.status === 'failed' && (props.attempts ?? 1) >= 3
+  return (
+    <div className="step-card">
+      <div className="step-card-body">
+        <InlineAlert
+          customIcon={isSuccess ? <CheckCircleIcon /> : <ErrorCircleIcon />}
+          role={isSuccess ? 'status' : 'alert'}
+          variant={isSuccess ? 'success' : 'danger'}
+        >
+          <span className="title result-alert-title">
+            {isSuccess ? 'Your request has been received' : 'Your request failed unexpectedly'}
+          </span>
+          {referenceNumber && <p>Reference number: {referenceNumber}</p>}
+          {props.status === 'success' && <p>Submitted on {formatSubmittedAt(props.submittedAt)}</p>}
+          {props.status === 'failed' && <p>Failed on {formatSubmittedAt(props.failedAt)}</p>}
+          {props.status === 'failed' && props.reason && <p>Reason: {props.reason}</p>}
+        </InlineAlert>
+        {props.status === 'failed' && (
+          <div className="result-next-steps">
+            <h4>What happens next?</h4>
+            <ul>
+              <li>Your information has been saved. Nothing was lost.</li>
+              {props.canRetry !== false && (
+                <li>
+                  {repeatedFailure
+                    ? 'Retrying has not worked yet. Please wait a while and try again later.'
+                    : 'Select "Retry submission". Retrying is safe and will not create a duplicate request.'}
+                </li>
+              )}
+              {props.onEdit && <li>Select "Edit details" to review and correct your answers.</li>}
+              <li>Quote your reference number if you need to follow up about this request.</li>
+            </ul>
+            <InlineAlert variant="info">
+              <strong>Your draft is saved. You can also return home and resume it later.</strong>
+            </InlineAlert>
+          </div>
+        )}
+        {props.status === 'success' && (
+          <div className="result-next-steps">
+            <h4>What happens next?</h4>
+            <ul>
+              <li>Your request will be sent to our service partners for processing.</li>
+              <li>You can check the status of your request on the home page.</li>
+            </ul>
+            <InlineAlert variant="info">
+              <strong>Timing may vary by service partner.</strong>
+            </InlineAlert>
+          </div>
+        )}
+      </div>
+      <div className="form-actions">
+        {props.status === 'success' ? (
+          <Button onPress={onReturnHome}>Return home</Button>
+        ) : (
+          <>
+            <Button onPress={onReturnHome} variant="tertiary">
+              Return home
+            </Button>
+            {props.onEdit && (
+              <Button onPress={props.onEdit} variant="secondary">
+                Edit details
+              </Button>
+            )}
+            {props.canRetry !== false && <Button onPress={props.onRetry}>Retry submission</Button>}
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
