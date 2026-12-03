@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from decimal import Decimal
 from pathlib import Path
 
@@ -38,16 +39,60 @@ def storage_bytes(value):
     return size
 
 
+def command_description(args):
+    if args[:2] == ['oc', '-n'] and len(args) >= 4:
+        description = f'oc {args[3]}'
+        for arg in args[4:6]:
+            if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.,_/-]*', arg):
+                break
+            description += f' {arg}'
+        return f'{description} (namespace {args[2]})'
+    return ' '.join(args[:2])
+
+
+def transient_api_error(stderr):
+    if 'timed out waiting for the condition' in stderr.lower():
+        return False  # A stuck resource needs inspection, not repeated deletion.
+    return bool(re.search(
+        r'Unable to connect to the server|i/o timeout|TLS handshake timeout|'
+        r'connection (?:refused|reset)|client connection lost|unexpected EOF|'
+        r'^error: EOF|Error from server \((?:ServiceUnavailable|ServerTimeout|Timeout|TooManyRequests)\)',
+        stderr, re.IGNORECASE | re.MULTILINE))
+
+
 def run(args, payload=None):
-    result = subprocess.run(args, input=json.dumps(payload) if payload else None,
-                            text=True, capture_output=True)
+    description = command_description(args)
+    # Only the teardown's name-based, ignore-not-found deletions are retried.
+    # Never automatically replay Helm provisioning, SQL restore, or other writes.
+    retry_delete = (args[:2] == ['oc', '-n'] and len(args) >= 5
+                    and args[3] == 'delete' and '--ignore-not-found' in args)
+    limit = 3 if retry_delete else 1
+    for attempt in range(limit):
+        result = subprocess.run(args, input=json.dumps(payload) if payload else None,
+                                text=True, capture_output=True)
+        if result.returncode == 0:
+            return result.stdout
+        if attempt + 1 == limit or not transient_api_error(result.stderr):
+            break
+        print(f'Transient API error: {description}; retrying ({attempt + 2}/{limit}).', flush=True)
+        time.sleep(2 ** (attempt + 1))
     if result.returncode:
         # Do not echo serialized manifests, arbitrary server errors, or credentials.
         flag = re.search(r'^Error: unknown flag: (--[A-Za-z0-9-]+)$', result.stderr, re.MULTILINE)
         if flag:
-            raise RuntimeError(f'{args[0]} {args[1]} failed: unsupported CLI flag {flag[1]}')
-        raise RuntimeError(f'{args[0]} {args[1]} failed; inspect resource status before continuing')
-    return result.stdout
+            raise RuntimeError(f'{description} failed: unsupported CLI flag {flag[1]}')
+        reason = 'inspect resource status before continuing'
+        server = re.search(r'Error from server \(([A-Za-z]+)\)', result.stderr)
+        known = {'Forbidden', 'Unauthorized', 'NotFound', 'Conflict', 'TooManyRequests',
+                 'Timeout', 'ServerTimeout', 'ServiceUnavailable', 'BadRequest', 'Invalid',
+                 'InternalError', 'AlreadyExists', 'Gone', 'MethodNotAllowed'}
+        if server and server[1] in known:
+            reason = f'Kubernetes API reported {server[1]}'
+        elif transient_api_error(result.stderr):
+            reason = 'Kubernetes API connection failed'
+        elif 'timed out waiting for the condition' in result.stderr.lower():
+            reason = 'resource deletion wait timed out'
+        raise RuntimeError(f'{description} failed (exit {result.returncode}; {reason})')
 
 
 class Restore:
@@ -217,8 +262,11 @@ class Restore:
     def delete(self, items, kinds):
         for item in items:
             if item['kind'] in kinds:
-                self.oc('delete', f"{item['kind']}/{item['metadata']['name']}",
+                resource = f"{item['kind']}/{item['metadata']['name']}"
+                print(f'Deleting {resource} in {self.namespace} ...', flush=True)
+                self.oc('delete', resource,
                         '--ignore-not-found', '--cascade=foreground', '--wait=true', '--timeout=10m')
+                print(f'Deleted {resource}.', flush=True)
 
     def require_initial_teardown_attempt(self):
         if os.environ.get('GITHUB_RUN_ATTEMPT', '1') != '1':
