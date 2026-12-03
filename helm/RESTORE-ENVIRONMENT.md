@@ -83,7 +83,8 @@ The workflow performs these stages in order:
 3. Render the reviewed Patroni configuration without creating it. Acquire the
    namespace's maintenance Lease, validate replacement storage, and reject nonterminal deployment/database
    workflows (including approval-waiting and queued runs), print the deletion scope,
-   suspend CronJobs, recheck their Jobs, stop writers, and delete owned resources.
+   verify Helm release listing before changing workloads, suspend CronJobs,
+   recheck their Jobs, stop writers, and delete owned resources.
    Remove the three database Helm releases and delete Patroni PVCs last.
 4. Provision Patroni, bootstrap credentials/grants from Vault, and restore into
    the empty `address_change` database with `existing-empty` mode. These are three

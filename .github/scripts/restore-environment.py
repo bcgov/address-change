@@ -43,6 +43,9 @@ def run(args, payload=None):
                             text=True, capture_output=True)
     if result.returncode:
         # Do not echo serialized manifests, arbitrary server errors, or credentials.
+        flag = re.search(r'^Error: unknown flag: (--[A-Za-z0-9-]+)$', result.stderr, re.MULTILINE)
+        if flag:
+            raise RuntimeError(f'{args[0]} {args[1]} failed: unsupported CLI flag {flag[1]}')
         raise RuntimeError(f'{args[0]} {args[1]} failed; inspect resource status before continuing')
     return result.stdout
 
@@ -246,6 +249,10 @@ class Restore:
                 if identifier != self.owner and path in deployment_paths:
                     raise ValueError(f'Another deployment/database run is {status}: {identifier}')
         items = self.plan()
+        # Helm 4 lists all statuses by default and no longer accepts --all.
+        # Check release access/CLI compatibility before stopping any workloads.
+        releases = json.loads(run(['helm', 'list', '-n', self.namespace, '-o', 'json']))
+        present = {r['name'] for r in releases}
         # Stop new scheduled deliveries and re-read Jobs before foreground
         # deletion can cascade through their CronJob owner references.
         for item in items:
@@ -256,8 +263,6 @@ class Restore:
         self.delete(items, {'HorizontalPodAutoscaler'})
         self.delete(items, {'CronJob', 'Deployment', 'DaemonSet'})
         self.delete(items, {'Job'})
-        releases = json.loads(run(['helm', 'list', '--all', '-n', self.namespace, '-o', 'json']))
-        present = {r['name'] for r in releases}
         for name in RELEASES:
             if name in present:
                 run(['helm', 'uninstall', name, '-n', self.namespace, '--no-hooks',

@@ -123,7 +123,9 @@ jobs:
 
   database:
     name: Deploy disposable PR database
-    if: inputs.environment != 'test' && inputs.environment != 'prod'
+    # The shared deploy action skips template creation for workflow/docs-only
+    # changes. Its dependent commands must not patch resources that do not exist.
+    if: needs.init.outputs.triggered == 'true' && inputs.environment != 'test' && inputs.environment != 'prod'
     needs: [init]
     environment: ${{ inputs.environment }}
     runs-on: ubuntu-26.04
@@ -228,7 +230,7 @@ jobs:
     environment: ${{ inputs.environment }}
     needs: [init, database]
     # The database job is intentionally skipped for Patroni environments.
-    if: ${{ !cancelled() && needs.init.result == 'success' && (needs.database.result == 'success' || needs.database.result == 'skipped') }}
+    if: ${{ !cancelled() && needs.init.result == 'success' && needs.init.outputs.triggered == 'true' && (needs.database.result == 'success' || needs.database.result == 'skipped') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     strategy:
