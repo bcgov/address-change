@@ -15,6 +15,9 @@ export type AddressChangeSummary = {
   createdAt: string
   submittedAt: string | null
   updatedAt: string
+  draftStep: number | null
+  oldAddress: string | null
+  newAddress: string | null
   operations: AddressChangeOperation[]
 }
 export type DraftData = { step: number; values: Record<string, unknown> }

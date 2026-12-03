@@ -124,6 +124,9 @@ export const addressChangeSummarySchema = z
     createdAt: z.string().datetime(),
     submittedAt: z.string().datetime().nullable(),
     updatedAt: z.string().datetime(),
+    draftStep: z.number().int().nullable(),
+    oldAddress: z.string().nullable(),
+    newAddress: z.string().nullable(),
     operations: z.array(addressChangeOperationStatusSchema),
   })
   .strict()
@@ -209,6 +212,9 @@ export const addressChangeContract = contract.router({
             createdAt: EXAMPLE_TIMESTAMP,
             submittedAt: EXAMPLE_TIMESTAMP,
             updatedAt: EXAMPLE_TIMESTAMP,
+            draftStep: null,
+            oldAddress: '1234 Sample Street, Victoria, BC, V8V 1A1',
+            newAddress: '5678 Sample Avenue, Victoria, BC, V8V 1A1',
             operations: [{ partnerCode: 'ICBC', deliveryMode: 'API', status: 'DELIVERED' }],
           },
         ],

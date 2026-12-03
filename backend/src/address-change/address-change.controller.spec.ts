@@ -446,6 +446,9 @@ describe('AddressChange intake HTTP + SQL integration', () => {
           status: 'DRAFT',
           effectiveDate: null,
           submittedAt: null,
+          draftStep: 2,
+          oldAddress: null,
+          newAddress: null,
           operations: [],
         }),
       ])
@@ -461,6 +464,9 @@ describe('AddressChange intake HTTP + SQL integration', () => {
         expect.objectContaining({
           status: 'SUBMITTED',
           submittedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+          draftStep: null,
+          oldAddress: '1 Test Street, Victoria, BC, V8V 1X4',
+          newAddress: '2 Test Street, Unit 5, Vancouver, BC, V5K 0A1',
         }),
       ])
     })

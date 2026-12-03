@@ -1,4 +1,15 @@
-import { formatAddress, formatDate } from '@/features/address-change/format'
+import { formatAddress, formatDate, formatDateTime } from '@/features/address-change/format'
+
+describe('formatDateTime', () => {
+  test('formats as "Mon DD, YYYY hh:mm AM/PM"', () => {
+    expect(formatDateTime('2026-03-05T15:07:00')).toMatch(/^Mar 05, 2026 03:07 PM$/i)
+  })
+
+  test('handles empty and invalid values', () => {
+    expect(formatDateTime(null)).toBe('')
+    expect(formatDateTime('not-a-date')).toBe('not-a-date')
+  })
+})
 
 describe('formatAddress', () => {
   test('joins the present parts', () => {
