@@ -9,6 +9,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from types import SimpleNamespace
+from contextlib import redirect_stdout
+from io import StringIO
 
 import yaml
 
@@ -137,6 +139,47 @@ class RestoreEnvironmentTests(unittest.TestCase):
             module.run(['helm', 'list', '--all'])
         self.assertIn('unsupported CLI flag --all', str(error.exception))
         self.assertNotIn('private-server-details', str(error.exception))
+
+    def test_idempotent_delete_retries_transient_transport_errors_without_logging_details(self):
+        args = ['oc', '-n', 'b5cfc6-test', 'delete', 'CronJob/address-change-test-data-purge',
+                '--ignore-not-found', '--cascade=foreground', '--wait=true', '--timeout=10m']
+        failed = SimpleNamespace(returncode=1, stdout='', stderr='Unable to connect to the server: i/o timeout\nprivate-details')
+        success = SimpleNamespace(returncode=0, stdout='deleted', stderr='')
+        logs = StringIO()
+        with patch.object(module.subprocess, 'run', side_effect=[failed, failed, success]) as execute, \
+                patch.object(module.time, 'sleep') as sleep, redirect_stdout(logs):
+            self.assertEqual(module.run(args), 'deleted')
+        self.assertEqual(execute.call_count, 3)
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [2, 4])
+        self.assertIn('CronJob/address-change-test-data-purge', logs.getvalue())
+        self.assertNotIn('private-details', logs.getvalue())
+
+    def test_permanent_or_wait_errors_stop_without_retry_and_identify_resource(self):
+        args = ['oc', '-n', 'b5cfc6-test', 'delete', 'CronJob/address-change-test-data-purge', '--ignore-not-found']
+        for stderr, expected in [('Error from server (Forbidden): private-details', 'Forbidden'),
+                                 ('error: timed out waiting for the condition', 'wait timed out')]:
+            result = SimpleNamespace(returncode=1, stdout='', stderr=stderr)
+            with patch.object(module.subprocess, 'run', return_value=result) as execute, \
+                    patch.object(module.time, 'sleep') as sleep, self.assertRaises(RuntimeError) as error:
+                module.run(args)
+            self.assertEqual(execute.call_count, 1)
+            sleep.assert_not_called()
+            self.assertIn(expected, str(error.exception))
+            self.assertIn('CronJob/address-change-test-data-purge', str(error.exception))
+            self.assertIn('namespace b5cfc6-test', str(error.exception))
+            self.assertNotIn('private-details', str(error.exception))
+
+    def test_transient_retries_are_bounded_and_do_not_replay_other_writes(self):
+        result = SimpleNamespace(returncode=1, stdout='', stderr='Unable to connect to the server: connection reset\nprivate-details')
+        for args, count in [(['oc', '-n', 'b5cfc6-test', 'delete', 'Pod/fixture', '--ignore-not-found'], 3),
+                            (['helm', 'install', 'fixture'], 1),
+                            (['oc', '-n', 'b5cfc6-test', 'patch', 'cronjob', 'fixture', '-p', '{"password":"private-details"}'], 1),
+                            (['oc', '-n', 'b5cfc6-test', 'create', '-f', '-'], 1)]:
+            with patch.object(module.subprocess, 'run', return_value=result) as execute, \
+                    patch.object(module.time, 'sleep'), redirect_stdout(StringIO()), self.assertRaises(RuntimeError) as error:
+                module.run(args)
+            self.assertEqual(execute.call_count, count)
+            self.assertNotIn('private-details', str(error.exception))
 
     def test_wrong_confirmation_platform_and_environment_mismatch_are_rejected(self):
         for updates in [dict(CONFIRM_NAMESPACE='prod'), dict(OC_NAMESPACE='openshift-config'),

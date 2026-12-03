@@ -220,6 +220,14 @@ flat-file and data-purge CronJobs remain suspended. Do not bypass the lock just 
 Inspect the failed stage, Job logs, and resource status first. A failed backup
 verification retains the recovered application/database and the lock.
 
+Teardown logs each resource before and after deletion. Errors identify the
+operation/resource/namespace and recognized API error categories without printing
+arbitrary server messages or manifests. Idempotent `oc delete --ignore-not-found`
+requests retry transient transport/server errors up to three attempts, with short
+backoff. Permission errors and resource deletion-wait timeouts do not retry or
+force removal. Provisioning and SQL restore are never automatically replayed by
+this command-level retry handling.
+
 After a successful teardown, use GitHub's **Re-run failed jobs** after reviewing
 and fixing the failure. Provisioning, bootstrap, restore, application deployment,
 and backup verification run as separate jobs. Successful earlier jobs are not
