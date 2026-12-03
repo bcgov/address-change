@@ -453,6 +453,23 @@ esac
         ingress = next(step for step in steps if step.get('name') == 'Apply disposable database purge ingress')
         self.assertEqual(ingress['with']['oc_namespace'], '${{ inputs.namespace || vars.OC_NAMESPACE }}')
 
+    def test_workflow_only_pr_uses_the_shared_trigger_for_all_dependent_deployment_jobs(self):
+        flow = yaml.load((ROOT / '.github/workflows/reusable-deploy.yml').read_text(), Loader=yaml.BaseLoader)
+        jobs = flow['jobs']
+        self.assertEqual(jobs['init']['outputs']['triggered'], '${{ steps.deploy.outputs.triggered }}')
+        init_deploy = next(step for step in jobs['init']['steps'] if step.get('id') == 'deploy')
+        self.assertEqual(init_deploy['with']['triggers'], '${{ inputs.triggers }}')
+        # When that output is "false", the entire database job (including purge
+        # ingress, password checks and migration-reset commands) must be skipped.
+        for name in ('database', 'deploy'):
+            self.assertIn("needs.init.outputs.triggered == 'true'", jobs[name]['if'])
+            self.assertIn('init', jobs[name]['needs'])
+        # Application changes still permit TEST/PROD deployment when the
+        # disposable database job is intentionally skipped for Patroni.
+        self.assertIn("needs.database.result == 'skipped'", jobs['deploy']['if'])
+        self.assertEqual(flow['on']['workflow_call']['outputs']['triggered']['value'],
+                         '${{ jobs.init.outputs.triggered }}')
+
     def test_parallel_backups_require_an_explicit_nonoverlapping_destination(self):
         self.assertEqual(module.Restore().backup_destination_prefix(), 'address_change_db_backups')
         with patch.dict(os.environ, dict(OC_NAMESPACE='b5cfc6-recovery-test', DEPLOYMENT_TARGET='test-recovery')):
