@@ -60,7 +60,12 @@ class FakeRestore(module.Restore):
             kind, name = args[1].split('/')
             if kind == 'PersistentVolumeClaim':
                 assert not any(i['kind'] == 'Pod' and self.owned(i) for i in self.items)
-            self.items = [i for i in self.items if (i['kind'], i['metadata']['name']) != (kind, name)]
+            removed = [i for i in self.items if (i['kind'], i['metadata']['name']) == (kind, name)]
+            while removed:
+                uids = {i['metadata']['uid'] for i in removed if i['metadata'].get('uid')}
+                self.items = [i for i in self.items if i not in removed]
+                removed = [i for i in self.items if any(ref.get('uid') in uids
+                           for ref in i['metadata'].get('ownerReferences', []))]
             return ''
         raise AssertionError(args)
 
@@ -99,6 +104,8 @@ class RestoreEnvironmentTests(unittest.TestCase):
                                  'resources': {'requests': {'storage': '1Gi'}}},
                            status={'capacity': {'storage': '1Gi'}})]
         runner = FakeRestore(keep + remove)
+        runner.items[len(keep) + 3]['metadata']['uid'] = 'patroni-sts'
+        runner.items[len(keep) + 4]['metadata']['ownerReferences'] = [{'kind': 'StatefulSet', 'uid': 'patroni-sts'}]
         with patch.object(module, 'run', side_effect=self.helm):
             runner.teardown()
         self.assertEqual(runner.items, keep)
@@ -107,6 +114,42 @@ class RestoreEnvironmentTests(unittest.TestCase):
         self.assertEqual(deleted[0], 'HorizontalPodAutoscaler/address-change-test-backend')
         self.assertEqual(deleted[-1], 'PersistentVolumeClaim/storage-volume-address-change-db-patroni-0')
         self.assertFalse(any('/kube-root-ca.crt' in c for c in deleted))
+
+    def test_controller_owned_resources_are_garbage_collected_without_explicit_delete(self):
+        app = {'app': 'address-change-test'}
+        deployment = resource('Deployment', 'address-change-test-backend', app)
+        deployment['metadata']['uid'] = 'deployment-uid'
+        replica = resource('ReplicaSet', 'address-change-test-backend-abc', app)
+        replica['metadata'].update(uid='replica-uid', ownerReferences=[{'kind': 'Deployment', 'uid': 'deployment-uid'}])
+        pod = resource('Pod', 'backend-pod', app)
+        pod['metadata']['ownerReferences'] = [{'kind': 'ReplicaSet', 'uid': 'replica-uid'}]
+        service = resource('Service', 'address-change-test-backend', app)
+        service['metadata']['uid'] = 'service-uid'
+        slice = resource('EndpointSlice', 'address-change-test-backend-abc', app)
+        slice['metadata']['ownerReferences'] = [{'kind': 'Service', 'uid': 'service-uid', 'controller': True}]
+        endpoints = resource('Endpoints', 'address-change-test-backend', app)
+        endpoints['metadata']['ownerReferences'] = [{'kind': 'Service', 'uid': 'service-uid'}]
+        cron = resource('CronJob', 'address-change-test-flat-files', app)
+        cron['metadata']['uid'] = 'cron-uid'
+        job = resource('Job', 'delivery-history', app, status={'conditions': [{'type': 'Complete', 'status': 'True'}]})
+        job['metadata']['ownerReferences'] = [{'kind': 'CronJob', 'uid': 'cron-uid'}]
+        runner = FakeRestore([deployment, replica, pod, service, slice, endpoints, cron, job])
+        with patch.object(module, 'run', side_effect=self.helm):
+            runner.teardown()
+        deletes = [c[1] for c in runner.calls if c[0] == 'delete']
+        self.assertFalse(any(c.startswith(('EndpointSlice/', 'Endpoints/', 'ReplicaSet/', 'Pod/', 'Job/')) for c in deletes))
+        self.assertEqual(runner.items, [])
+
+    def test_pod_cleanup_is_observed_and_never_forced_before_pvc_deletion(self):
+        pod = resource('Pod', 'address-change-db-patroni-0', {'app.kubernetes.io/instance': 'address-change-db'})
+        runner = FakeRestore()
+        with patch.object(runner, 'inventory_owned', side_effect=[[pod], []]), patch.object(module.time, 'sleep') as sleep:
+            runner.wait_for_owned_pods()
+        sleep.assert_called_once_with(5)
+        with patch.object(runner, 'inventory_owned', return_value=[pod]), \
+                patch.object(module.time, 'monotonic', side_effect=[0, 601]), self.assertRaisesRegex(ValueError, 'Owned pods remain'):
+            runner.wait_for_owned_pods()
+        self.assertEqual(runner.calls, [])
 
     def test_release_listing_failure_does_not_stop_or_delete_workloads(self):
         items = [resource('Deployment', 'address-change-test-backend', {'app': 'address-change-test'}),

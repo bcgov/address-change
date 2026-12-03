@@ -133,6 +133,16 @@ Only `storage-volume-address-change-db-patroni-<number>` data PVCs may be delete
 all other owned PVCs must be preserved and removed manually first, including
 WAL-G backup history.
 
+The script deletes resources created by our charts and templates, such as
+Deployments, CronJobs, standalone Jobs, Services, and Routes. Kubernetes removes
+their dependent Pods, ReplicaSets, EndpointSlices, and CronJob-owned Jobs through
+garbage collection; the script does not explicitly delete those dependents or
+ordinary Service Endpoints. Legacy Patroni DCS Endpoints remain explicit cleanup
+targets because they hold database cluster state.
+Before deleting data PVCs, the script waits up to ten minutes for owned Pods to
+disappear. If Pods remain, teardown stops for inspection rather than forcing
+their removal.
+
 The Namespace, Vault service account, platform ConfigMaps, unrelated workloads,
 and cluster-scoped PersistentVolumes are retained. Helm removes its own managed
 resources, including any legacy Secrets it owns; this workflow does not broadly

@@ -18,6 +18,11 @@ LEGACY_CONFIG = {'address-change-db-config', 'address-change-db-leader',
                  'address-change-db-backup-restore-diagnostics', 'address-change-db-backup-restore-fixed'}
 LEGACY_BACKUP_CLAIMS = {'address-change-db-backup-backup-pvc',
                         'address-change-db-backup-verification-pvc'}
+TEARDOWN_ROOT_KINDS = {'Deployment', 'StatefulSet', 'DaemonSet', 'CronJob', 'Job',
+                       'Service', 'Route', 'ConfigMap', 'NetworkPolicy',
+                       'PodDisruptionBudget', 'PersistentVolumeClaim',
+                       'HorizontalPodAutoscaler', 'Role', 'RoleBinding'}
+LEGACY_DCS_ENDPOINTS = {'address-change-db', 'address-change-db-config', 'address-change-db-leader'}
 
 
 def storage_bytes(value):
@@ -167,6 +172,16 @@ class Restore:
     def inventory(self):
         return json.loads(self.oc('get', KINDS, '-o', 'json'))['items']
 
+    def teardown_root(self, item):
+        # Delete what our manifests create; let Kubernetes remove dependents.
+        # Patroni DCS Endpoints are application state, not Service endpoints.
+        if item['kind'] == 'Endpoints':
+            return item['metadata']['name'] in LEGACY_DCS_ENDPOINTS
+        if item['kind'] == 'Job' and any(ref.get('kind') == 'CronJob'
+                                       for ref in item['metadata'].get('ownerReferences', [])):
+            return False
+        return item['kind'] in TEARDOWN_ROOT_KINDS
+
     def select_owned(self, items):
         # CronJob jobTemplate labels are not inherited from pod-template labels.
         # Follow UID references so existing unlabelled Jobs (and their pods) are
@@ -256,17 +271,26 @@ class Restore:
             print(f'Target namespace: {self.namespace}; application: address-change-{self.target}', flush=True)
             print('ALL databases on the selected Patroni PVCs will be erased. Only the Address Change archive is restored.', flush=True)
             for item in owned:
-                print(f"  {item['kind']}/{item['metadata']['name']}", flush=True)
-        return owned
+                if self.teardown_root(item):
+                    print(f"  {item['kind']}/{item['metadata']['name']}", flush=True)
+        return [item for item in owned if self.teardown_root(item)]
 
     def delete(self, items, kinds):
         for item in items:
-            if item['kind'] in kinds:
+            if item['kind'] in kinds and self.teardown_root(item):
                 resource = f"{item['kind']}/{item['metadata']['name']}"
                 print(f'Deleting {resource} in {self.namespace} ...', flush=True)
                 self.oc('delete', resource,
                         '--ignore-not-found', '--cascade=foreground', '--wait=true', '--timeout=10m')
                 print(f'Deleted {resource}.', flush=True)
+
+    def wait_for_owned_pods(self):
+        deadline = time.monotonic() + 600
+        while any(item['kind'] == 'Pod' for item in self.inventory_owned()):
+            if time.monotonic() >= deadline:
+                raise ValueError('Owned pods remain after controller deletion; inspect controllers/finalizers before removing PVCs')
+            print('Waiting for Kubernetes to remove owned Pods before PVC cleanup ...', flush=True)
+            time.sleep(5)
 
     def require_initial_teardown_attempt(self):
         if os.environ.get('GITHUB_RUN_ATTEMPT', '1') != '1':
@@ -315,13 +339,12 @@ class Restore:
             if name in present:
                 run(['helm', 'uninstall', name, '-n', self.namespace, '--no-hooks',
                      '--wait', '--timeout', '10m'])
-        self.delete(self.inventory_owned(), {'StatefulSet', 'ReplicaSet', 'ReplicationController', 'Pod'})
-        if any(x['kind'] == 'Pod' for x in self.inventory_owned()):
-            raise ValueError('Application/database pods remain; refusing PVC removal')
-        remaining = self.inventory_owned()
+        self.delete(self.inventory_owned(), {'StatefulSet'})
+        self.wait_for_owned_pods()
+        remaining = [item for item in self.inventory_owned() if self.teardown_root(item)]
         self.delete(remaining, {x['kind'] for x in remaining if x['kind'] != 'PersistentVolumeClaim'})
         self.delete(self.inventory_owned(), {'PersistentVolumeClaim'})
-        if self.inventory_owned():
+        if any(self.teardown_root(item) for item in self.inventory_owned()):
             raise ValueError('Owned resources remain/reappeared; stop competing deployment automation')
         print('Address Change teardown completed; platform resources and Vault access retained.', flush=True)
 
