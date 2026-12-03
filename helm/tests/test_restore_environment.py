@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
+from types import SimpleNamespace
 
 import yaml
 
@@ -74,7 +75,7 @@ class RestoreEnvironmentTests(unittest.TestCase):
         self.assertEqual(args[0], 'helm')
         self.assertIn('b5cfc6-test', args)
         if args[1] == 'list':
-            self.assertIn('--all', args)
+            self.assertNotIn('--all', args)
             return json.dumps([{'name': name} for name in module.RELEASES])
         self.assertEqual(args[1], 'uninstall')
         self.assertIn(args[2], module.RELEASES)
@@ -104,6 +105,38 @@ class RestoreEnvironmentTests(unittest.TestCase):
         self.assertEqual(deleted[0], 'HorizontalPodAutoscaler/address-change-test-backend')
         self.assertEqual(deleted[-1], 'PersistentVolumeClaim/storage-volume-address-change-db-patroni-0')
         self.assertFalse(any('/kube-root-ca.crt' in c for c in deleted))
+
+    def test_release_listing_failure_does_not_stop_or_delete_workloads(self):
+        items = [resource('Deployment', 'address-change-test-backend', {'app': 'address-change-test'}),
+                 resource('CronJob', 'address-change-test-flat-files', {'app': 'address-change-test'})]
+        runner = FakeRestore(items)
+
+        def failing_list(args):
+            if args[:2] == ['helm', 'list']:
+                raise RuntimeError('Synthetic Helm listing failure')
+            self.assertEqual(args[0], 'gh')
+            return ''
+
+        with patch.object(module, 'run', side_effect=failing_list), self.assertRaisesRegex(RuntimeError, 'listing failure'):
+            runner.teardown()
+        self.assertFalse(any(c[0] in ('patch', 'delete') for c in runner.calls))
+        self.assertEqual(runner.items, items)
+
+    def test_production_helm_list_arguments_parse_with_real_cli_without_cluster_access(self):
+        runner = FakeRestore()
+        with patch.object(module, 'run', side_effect=self.helm) as commands:
+            runner.teardown()
+        args = next(call.args[0] for call in commands.call_args_list if call.args[0][:2] == ['helm', 'list'])
+        # --help parses the actual production flags but exits before any API call.
+        result = subprocess.run([*args, '--help'], text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_unknown_flag_diagnostic_does_not_echo_other_stderr(self):
+        result = SimpleNamespace(returncode=1, stdout='', stderr='Error: unknown flag: --all\nprivate-server-details')
+        with patch.object(module.subprocess, 'run', return_value=result), self.assertRaises(RuntimeError) as error:
+            module.run(['helm', 'list', '--all'])
+        self.assertIn('unsupported CLI flag --all', str(error.exception))
+        self.assertNotIn('private-server-details', str(error.exception))
 
     def test_wrong_confirmation_platform_and_environment_mismatch_are_rejected(self):
         for updates in [dict(CONFIRM_NAMESPACE='prod'), dict(OC_NAMESPACE='openshift-config'),
