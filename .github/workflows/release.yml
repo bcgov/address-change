@@ -118,7 +118,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - uses: bcgov/actions/sysdig-monitor@01c3fa1c94c8ccea526ce718b40d8a93bb0a2279 # v0.16.0
+      - uses: bcgov/actions/sysdig-monitor@92b2d30258fc67af14cdaa1b6ffddbf6dce86118 # v0.17.0
         with:
           sysdig_api_token: ${{ secrets.SYSDIG_API_TOKEN }}
           oc_namespace: ${{ vars.OC_NAMESPACE }}
