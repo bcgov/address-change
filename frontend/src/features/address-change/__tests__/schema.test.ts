@@ -2,6 +2,7 @@ import {
   addDaysIso,
   addressChangeFormSchema,
   defaultFormValues,
+  type EffectiveDateOption,
   stepFields,
   todayIso,
   toAddressChangeRequest,
@@ -12,7 +13,7 @@ const filled = () => ({
   ...defaultFormValues(),
   collectionNoticeAcknowledged: true,
   dateOfBirth: '1990-01-02',
-  effectiveDateOption: 'today' as 'today' | 'future' | null,
+  effectiveDateOption: 'today' as EffectiveDateOption,
   residentialAddress: {
     unit: '',
     streetNumber: '1',

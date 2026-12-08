@@ -26,6 +26,8 @@ const inRange = (value: string, min: number, max: number) => {
   return /^\d+$/.test(value.trim()) && number >= min && number <= max
 }
 
+export type EffectiveDateOption = 'today' | 'future' | null
+
 export const MAX_FUTURE_DAYS = 30
 
 /** Local calendar date as YYYY-MM-DD. */
@@ -42,11 +44,11 @@ export const addDaysIso = (days: number): string => {
 
 /** The date sent and shown: today when "Today" is chosen, otherwise the picked date. */
 export const resolveEffectiveDate = (values: {
-  effectiveDateOption: 'today' | 'future' | null
+  effectiveDateOption: EffectiveDateOption
   effectiveDate: string
 }): string => (values.effectiveDateOption === 'today' ? todayIso() : values.effectiveDate)
 
-const effectiveDateIssues = (option: 'today' | 'future' | null, date: string): z.IssueData[] => {
+const effectiveDateIssues = (option: EffectiveDateOption, date: string): z.IssueData[] => {
   if (option === null) {
     return [
       {
@@ -69,7 +71,7 @@ const effectiveDateIssues = (option: 'today' | 'future' | null, date: string): z
 }
 
 const conditionalIssues = (values: {
-  effectiveDateOption: 'today' | 'future' | null
+  effectiveDateOption: EffectiveDateOption
   effectiveDate: string
   mailingSameAsResidential: boolean | null
   mailingAddress: unknown
