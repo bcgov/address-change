@@ -46,6 +46,28 @@ export const resolveEffectiveDate = (values: {
   effectiveDate: string
 }): string => (values.effectiveDateOption === 'today' ? todayIso() : values.effectiveDate)
 
+const effectiveDateIssues = (option: 'today' | 'future' | null, date: string): z.IssueData[] => {
+  if (option === null) {
+    return [
+      {
+        code: 'custom',
+        message: 'Select when this address change should take effect',
+        path: ['effectiveDateOption'],
+      },
+    ]
+  }
+  if (option === 'future' && (!date || date < todayIso() || date > addDaysIso(MAX_FUTURE_DAYS))) {
+    return [
+      {
+        code: 'custom',
+        message: `Select a date within the next ${MAX_FUTURE_DAYS} days`,
+        path: ['effectiveDate'],
+      },
+    ]
+  }
+  return []
+}
+
 const conditionalIssues = (values: {
   effectiveDateOption: 'today' | 'future' | null
   effectiveDate: string
@@ -54,23 +76,10 @@ const conditionalIssues = (values: {
   notifyIcbc: boolean | null
   icbc: unknown
 }): z.IssueData[] => {
-  const issues: z.IssueData[] = []
-  if (values.effectiveDateOption === null) {
-    issues.push({
-      code: 'custom',
-      message: 'Select when this address change should take effect',
-      path: ['effectiveDateOption'],
-    })
-  } else if (values.effectiveDateOption === 'future') {
-    const date = values.effectiveDate
-    if (!date || date < todayIso() || date > addDaysIso(MAX_FUTURE_DAYS)) {
-      issues.push({
-        code: 'custom',
-        message: `Select a date within the next ${MAX_FUTURE_DAYS} days`,
-        path: ['effectiveDate'],
-      })
-    }
-  }
+  const issues: z.IssueData[] = effectiveDateIssues(
+    values.effectiveDateOption,
+    values.effectiveDate,
+  )
   if (values.notifyIcbc === null) {
     issues.push({
       code: 'custom',
