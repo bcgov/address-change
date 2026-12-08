@@ -33,7 +33,7 @@ import { useRequestDraft } from './useRequestDraft'
 export const STEP_LABELS = [
   'Collection notice',
   'Review your information',
-  'Effective date',
+  'Move date',
   'Residential address',
   'Mailing address',
   'Partner details',
@@ -44,7 +44,7 @@ const MAILING_STEP = 4
 const STEP_TITLES = [
   'Collection notice',
   'Review your information',
-  'When does your new address take effect?',
+  'When should this address change take effect?',
   'Enter your new residential address',
   'Do you have a different mailing address?',
   'Do you have a valid BC Driver’s License?',

@@ -1,7 +1,9 @@
 import {
+  addDaysIso,
   addressChangeFormSchema,
   defaultFormValues,
   stepFields,
+  todayIso,
   toAddressChangeRequest,
   withValidFieldsOnly,
 } from '../schema'
@@ -10,6 +12,7 @@ const filled = () => ({
   ...defaultFormValues(),
   collectionNoticeAcknowledged: true,
   dateOfBirth: '1990-01-02',
+  effectiveDateOption: 'today' as 'today' | 'future' | null,
   residentialAddress: {
     unit: '',
     streetNumber: '1',
@@ -29,6 +32,20 @@ const filled = () => ({
 describe('addressChangeFormSchema', () => {
   test('accepts a complete form when mailing matches residential', () => {
     expect(addressChangeFormSchema.safeParse(filled()).success).toBe(true)
+  })
+
+  test('requires an in-range date when a future date is chosen', () => {
+    const future = { ...filled(), effectiveDateOption: 'future' as const }
+    const paths = (effectiveDate: string) =>
+      addressChangeFormSchema
+        .safeParse({ ...future, effectiveDate })
+        .error?.issues.map((i) => i.path[0])
+    expect(paths('')).toEqual(['effectiveDate'])
+    expect(paths(todayIso())).toBeUndefined()
+    expect(paths(addDaysIso(-1))).toEqual(['effectiveDate'])
+    expect(paths(addDaysIso(31))).toEqual(['effectiveDate'])
+    expect(paths(addDaysIso(1))).toBeUndefined()
+    expect(paths(addDaysIso(30))).toBeUndefined()
   })
 
   test('requires the collection notice acknowledgement', () => {

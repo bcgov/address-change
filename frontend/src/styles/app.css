@@ -188,11 +188,36 @@ fieldset.app-card {
   width: 100%;
   padding: var(--layout-padding-medium);
   border: 1px solid var(--surface-color-border-default);
-  border-radius: var(--layout-border-radius-medium);
+  border-radius: 0;
 }
 
 .radio-card-group .bcds-react-aria-Radio[data-selected] {
   border-color: var(--theme-primary-blue);
+  background-color: #f1f8fe;
+}
+
+.effective-date-option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--layout-margin-medium);
+  width: 100%;
+}
+
+.radio-card-group .bcds-react-aria-Radio--Label {
+  flex: 1;
+}
+
+.effective-date-calendar {
+  margin-left: auto;
+}
+
+.effective-date-calendar .bcds-react-aria-Calendar--Cell[data-disabled],
+.effective-date-calendar .bcds-react-aria-Calendar--Cell[data-unavailable] {
+  color: #ce3e39;
+  text-decoration: line-through;
+  text-decoration-color: #ce3e39;
 }
 
 .address-locality-row {

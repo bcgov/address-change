@@ -26,13 +26,51 @@ const inRange = (value: string, min: number, max: number) => {
   return /^\d+$/.test(value.trim()) && number >= min && number <= max
 }
 
+export const MAX_FUTURE_DAYS = 30
+
+/** Local calendar date as YYYY-MM-DD. */
+export const toIsoDate = (date: Date): string =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+
+export const todayIso = (): string => toIsoDate(new Date())
+
+export const addDaysIso = (days: number): string => {
+  const date = new Date()
+  date.setDate(date.getDate() + days)
+  return toIsoDate(date)
+}
+
+/** The date sent and shown: today when "Today" is chosen, otherwise the picked date. */
+export const resolveEffectiveDate = (values: {
+  effectiveDateOption: 'today' | 'future' | null
+  effectiveDate: string
+}): string => (values.effectiveDateOption === 'today' ? todayIso() : values.effectiveDate)
+
 const conditionalIssues = (values: {
+  effectiveDateOption: 'today' | 'future' | null
+  effectiveDate: string
   mailingSameAsResidential: boolean | null
   mailingAddress: unknown
   notifyIcbc: boolean | null
   icbc: unknown
 }): z.IssueData[] => {
   const issues: z.IssueData[] = []
+  if (values.effectiveDateOption === null) {
+    issues.push({
+      code: 'custom',
+      message: 'Select when this address change should take effect',
+      path: ['effectiveDateOption'],
+    })
+  } else if (values.effectiveDateOption === 'future') {
+    const date = values.effectiveDate
+    if (!date || date < todayIso() || date > addDaysIso(MAX_FUTURE_DAYS)) {
+      issues.push({
+        code: 'custom',
+        message: `Select a date within the next ${MAX_FUTURE_DAYS} days`,
+        path: ['effectiveDate'],
+      })
+    }
+  }
   if (values.notifyIcbc === null) {
     issues.push({
       code: 'custom',
@@ -83,7 +121,8 @@ export const addressChangeFormSchema = z
       .boolean()
       .refine((value) => value, { message: 'Acknowledge the collection notice to continue' }),
     dateOfBirth: z.string().date('Enter a valid date of birth'),
-    effectiveDate: z.string().date('Enter a valid effective date'),
+    effectiveDateOption: z.enum(['today', 'future']).nullable(),
+    effectiveDate: z.string(),
     residentialAddress: addressSchema,
     mailingSameAsResidential: z.boolean().nullable(),
     mailingAddress: z.object({
@@ -139,7 +178,8 @@ export const emptyAddress = {
 export const defaultFormValues = (): AddressChangeFormValues => ({
   collectionNoticeAcknowledged: false,
   dateOfBirth: '',
-  effectiveDate: new Date().toISOString().slice(0, 10),
+  effectiveDateOption: null,
+  effectiveDate: '',
   residentialAddress: { ...emptyAddress },
   mailingSameAsResidential: null,
   mailingAddress: { ...emptyAddress },
@@ -182,7 +222,7 @@ export const mailingPageFields: readonly StepFields[] = [
 export const stepFields = (hasBirthdate: boolean): readonly StepFields[] => [
   ['collectionNoticeAcknowledged'],
   hasBirthdate ? [] : ['dateOfBirth'],
-  ['effectiveDate'],
+  ['effectiveDateOption', 'effectiveDate'],
   ['residentialAddress'],
   ['mailingSameAsResidential', 'mailingAddress'],
   ['notifyIcbc', 'icbc'],
@@ -267,7 +307,7 @@ export function toAddressChangeRequest(
     : {}
   return {
     idempotencyKey,
-    effectiveDate: values.effectiveDate,
+    effectiveDate: resolveEffectiveDate(values),
     isBillingAddressSame: values.mailingSameAsResidential !== false,
     person: {
       firstName: user.firstName,
