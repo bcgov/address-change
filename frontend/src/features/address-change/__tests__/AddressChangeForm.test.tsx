@@ -24,6 +24,7 @@ const auth: AuthContextValue = {
     firstName: 'Jane',
     lastName: 'Doe',
     email: 'jane@example.com',
+    phoneNumber: '250-555-0123',
     birthdate: '1983-10-16',
     currentAddress: {
       addressLineOne: '9 Old Rd',
@@ -65,26 +66,46 @@ describe('AddressChangeForm step flow', () => {
   })
 
   test('completed steps in the progress bar navigate back', async () => {
-    renderForm({ initialDraft: { idempotencyKey: 'k', step: 2, values: {} } })
+    renderForm({ initialDraft: { idempotencyKey: 'k', step: 3, values: {} } })
     expect(screen.queryByRole('button', { name: /Partner details/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Collection notice' })).not.toBeInTheDocument()
-    await click('Review your information')
-    expect(await screen.findByText('Jane Doe')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Your current address' })).not.toBeInTheDocument()
+    await click('Move date')
+    expect(
+      await screen.findByRole('heading', { name: 'When should this address change take effect?' }),
+    ).toBeInTheDocument()
   })
 
-  test('hides the progress bar on the collection notice', () => {
+  test('hides the progress bar on the collection notice and current address steps', async () => {
     renderForm()
+    expect(screen.queryByRole('navigation', { name: 'Progress' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByLabelText(/acknowledge the collection notice/))
+    await click('Continue')
+    expect(await screen.findByText('Jane Doe')).toBeInTheDocument()
     expect(screen.queryByRole('navigation', { name: 'Progress' })).not.toBeInTheDocument()
   })
 
-  test('shows the review step with name, birthdate, email and address and saves a draft', async () => {
+  test('shows the current address step with details and saves a draft', async () => {
     renderForm()
     await userEvent.click(screen.getByLabelText(/acknowledge the collection notice/))
     await click('Continue')
 
     expect(await screen.findByText('Jane Doe')).toBeInTheDocument()
     expect(window.scrollTo).toHaveBeenLastCalledWith({ top: 0 })
-    expect(screen.getByText('1983-10-16')).toBeInTheDocument()
+    expect(screen.getByText('Confirm the address we have on file.')).toBeInTheDocument()
+    for (const label of [
+      'Full name',
+      'Date of birth',
+      'Email',
+      'Phone number',
+      'Current address',
+    ]) {
+      expect(screen.getByText(label).tagName).toBe('DT')
+    }
+    expect(screen.getByText('October 16, 1983')).toBeInTheDocument()
+    expect(screen.getByText('250-555-0123')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(screen.getByText('jane@example.com')).toBeInTheDocument()
     expect(screen.getByText(/9 Old Rd, Sooke, BC, V9Z 0A1, Canada/)).toBeInTheDocument()
     expect(saveAddressChangeDraft).toHaveBeenCalledWith(
@@ -94,6 +115,16 @@ describe('AddressChangeForm step flow', () => {
 
     await click('Back')
     expect(await screen.findByRole('region', { name: 'Collection notice' })).toBeInTheDocument()
+  })
+
+  test('blocks continuing and shows an alert when there is no address on file', async () => {
+    render(
+      <AuthContext value={{ ...auth, user: { ...auth.user!, currentAddress: null } }}>
+        <AddressChangeForm initialDraft={{ idempotencyKey: 'k', step: 1, values: {} }} />
+      </AuthContext>,
+    )
+    expect(screen.getByRole('alert')).toHaveTextContent(/Service BC office/)
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled()
   })
 
   test('move date step requires an option, and a date for a future move', async () => {
@@ -237,6 +268,9 @@ describe('AddressChangeForm step flow', () => {
     await click('Continue')
 
     expect(await screen.findByText('1 Main St, Victoria, BC, V8V 1A1, Canada')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Review your information' })).toBeInTheDocument()
+    expect(screen.getByText(/Check your details before submitting/)).toBeInTheDocument()
+    expect(screen.getByText("ICBC driver's license number 1234567")).toBeInTheDocument()
     await click('Continue')
 
     expect(await screen.findByText('Reference number: req-1')).toBeInTheDocument()
@@ -250,6 +284,60 @@ describe('AddressChangeForm step flow', () => {
     })
     expect(body.person).toMatchObject({ driversLicenseNumber: '1234567', heightCm: 175 })
     expect(body.newAddress).toMatchObject({ addressLineOne: '1 Main St', region: 'BC' })
+  })
+
+  test('review step lists each section and its Edit link returns to the right step', async () => {
+    renderForm({
+      initialDraft: {
+        idempotencyKey: 'k',
+        step: 6,
+        values: {
+          collectionNoticeAcknowledged: true,
+          effectiveDateOption: 'today',
+          mailingSameAsResidential: true,
+          notifyIcbc: false,
+          residentialAddress: {
+            streetNumber: '1',
+            streetName: 'Main',
+            streetType: 'St',
+            locality: 'Victoria',
+            region: 'BC',
+            postalCode: 'V8V 1A1',
+            country: 'Canada',
+          },
+        },
+      },
+    })
+
+    for (const title of [
+      'Personal information',
+      'New address',
+      'Mailing address',
+      'Selected services',
+    ]) {
+      expect(screen.getByRole('heading', { name: title })).toBeInTheDocument()
+    }
+    expect(
+      screen.queryByRole('heading', { name: 'Additional information' }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByText('Same as residential address')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: /^Edit/ })).toHaveLength(3)
+
+    await click('Edit new address')
+    expect(await screen.findByLabelText(/Street name/)).toBeInTheDocument()
+  })
+
+  test('review step edit links go to the mailing and services steps', async () => {
+    renderForm({
+      initialDraft: {
+        idempotencyKey: 'k',
+        step: 6,
+        values: { notifyIcbc: true, mailingSameAsResidential: true },
+      },
+    })
+    expect(screen.getAllByRole('button', { name: /^Edit/ })).toHaveLength(4)
+    await click('Edit mailing address')
+    expect(await screen.findByRole('radio', { name: /No, my mailing address/ })).toBeInTheDocument()
   })
 
   test('security keyword is masked until shown', async () => {

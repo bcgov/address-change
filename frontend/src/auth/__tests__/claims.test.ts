@@ -9,6 +9,7 @@ describe('getUserSummary', () => {
         given_name: 'Jane',
         family_name: 'Doe',
         email: 'jane@example.com',
+        phone_number: '250-555-0123',
         birthdate: '1983-10-16',
         address: {
           street_address: '1 Main St\nUnit 2',
@@ -23,6 +24,7 @@ describe('getUserSummary', () => {
     expect(summary).toMatchObject({
       displayName: 'Jane Doe',
       firstName: 'Jane',
+      phoneNumber: '250-555-0123',
       birthdate: '1983-10-16',
       currentAddress: {
         addressLineOne: '1 Main St',
