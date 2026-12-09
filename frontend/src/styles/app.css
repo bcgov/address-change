@@ -277,6 +277,80 @@ fieldset.app-card {
   margin: 0;
 }
 
+.profile-details {
+  display: grid;
+  grid-template-columns: 200px 1fr;
+  margin: 2.5rem 0 var(--layout-margin-large);
+}
+
+.profile-details dt {
+  background: #f1f8fe;
+  font-weight: var(--typography-font-weights-bold);
+  padding: var(--layout-padding-small, 0.5rem) var(--layout-padding-medium);
+}
+
+.profile-details dd {
+  margin: 0;
+  padding: var(--layout-padding-small, 0.5rem) var(--layout-padding-medium);
+  overflow-wrap: anywhere;
+}
+
+.review-list {
+  margin: 2.5rem 0 var(--layout-margin-large);
+  border-top: 1px solid #e1e1e1;
+}
+
+.review-row {
+  display: grid;
+  grid-template-columns: 200px 1fr auto;
+  border-bottom: 1px solid #e1e1e1;
+}
+
+.review-row-title {
+  margin: 0;
+  padding: var(--layout-padding-medium);
+  background: #f1f8fe;
+  font-size: var(--typography-font-size-body);
+  font-weight: var(--typography-font-weights-bold);
+}
+
+.review-row-body {
+  padding: var(--layout-padding-medium);
+  overflow-wrap: anywhere;
+}
+
+.review-row-body p,
+.review-row-body ul {
+  margin: 0;
+}
+
+.review-row-body p + p {
+  margin-top: var(--layout-margin-small);
+}
+
+.review-row-body ul {
+  padding-left: 1.25rem;
+}
+
+.review-row > .link-button {
+  align-self: start;
+  margin: var(--layout-margin-medium) var(--layout-margin-medium) 0 0;
+}
+
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--typography-color-link);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.link-button:hover {
+  color: var(--theme-primary-blue);
+}
+
 .checkbox-group {
   display: flex;
   flex-direction: column;
