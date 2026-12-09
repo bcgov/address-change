@@ -436,7 +436,9 @@ const AddressChangeForm: FC<Props> = ({
               )}
               <Button
                 isDisabled={
-                  isSaving || !areFieldsValid(currentValues, pageFields) || (step === 1 && !user.currentAddress)
+                  isSaving ||
+                  !areFieldsValid(currentValues, pageFields) ||
+                  (step === 1 && !user.currentAddress)
                 }
                 onPress={() => void next()}
               >
