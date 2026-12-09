@@ -268,6 +268,9 @@ describe('AddressChangeForm step flow', () => {
     await click('Continue')
 
     expect(await screen.findByText('1 Main St, Victoria, BC, V8V 1A1, Canada')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Review your information' })).toBeInTheDocument()
+    expect(screen.getByText(/Check your details before submitting/)).toBeInTheDocument()
+    expect(screen.getByText("ICBC driver's license number 1234567")).toBeInTheDocument()
     await click('Continue')
 
     expect(await screen.findByText('Reference number: req-1')).toBeInTheDocument()
@@ -281,6 +284,60 @@ describe('AddressChangeForm step flow', () => {
     })
     expect(body.person).toMatchObject({ driversLicenseNumber: '1234567', heightCm: 175 })
     expect(body.newAddress).toMatchObject({ addressLineOne: '1 Main St', region: 'BC' })
+  })
+
+  test('review step lists each section and its Edit link returns to the right step', async () => {
+    renderForm({
+      initialDraft: {
+        idempotencyKey: 'k',
+        step: 6,
+        values: {
+          collectionNoticeAcknowledged: true,
+          effectiveDateOption: 'today',
+          mailingSameAsResidential: true,
+          notifyIcbc: false,
+          residentialAddress: {
+            streetNumber: '1',
+            streetName: 'Main',
+            streetType: 'St',
+            locality: 'Victoria',
+            region: 'BC',
+            postalCode: 'V8V 1A1',
+            country: 'Canada',
+          },
+        },
+      },
+    })
+
+    for (const title of [
+      'Personal information',
+      'New address',
+      'Mailing address',
+      'Selected services',
+    ]) {
+      expect(screen.getByRole('heading', { name: title })).toBeInTheDocument()
+    }
+    expect(
+      screen.queryByRole('heading', { name: 'Additional information' }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByText('Same as residential address')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: /^Edit/ })).toHaveLength(3)
+
+    await click('Edit new address')
+    expect(await screen.findByLabelText(/Street name/)).toBeInTheDocument()
+  })
+
+  test('review step edit links go to the mailing and services steps', async () => {
+    renderForm({
+      initialDraft: {
+        idempotencyKey: 'k',
+        step: 6,
+        values: { notifyIcbc: true, mailingSameAsResidential: true },
+      },
+    })
+    expect(screen.getAllByRole('button', { name: /^Edit/ })).toHaveLength(4)
+    await click('Edit mailing address')
+    expect(await screen.findByRole('radio', { name: /No, my mailing address/ })).toBeInTheDocument()
   })
 
   test('security keyword is masked until shown', async () => {

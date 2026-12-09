@@ -1,4 +1,4 @@
-import type { FC } from 'react'
+import type { FC, ReactNode } from 'react'
 import { Controller, useController, type Control } from 'react-hook-form'
 import { parseDate } from '@internationalized/date'
 import {
@@ -329,83 +329,69 @@ export const PartnersStep: FC<{
     )}
   </>
 )
+const NEW_ADDRESS_STEP = 3
+const MAILING_ADDRESS_STEP = 4
+const PARTNERS_STEP = 5
+
 type ReviewProps = {
   values: AddressChangeFormValues
   user: UserSummary
   onEdit: (step: number) => void
 }
 
-const ReviewSection: FC<{
+const ReviewRow: FC<{
   title: string
-  step: number
-  onEdit?: (step: number) => void
-  rows: [string, string][]
-}> = ({ title, step, onEdit, rows }) => (
-  <FormSection title={title}>
-    <dl className="details-list">
-      {rows.map(([label, value]) => (
-        <div className="details-row" key={label}>
-          <dt>{label}</dt>
-          <dd>{value}</dd>
-        </div>
-      ))}
-    </dl>
+  onEdit?: () => void
+  children: ReactNode
+}> = ({ title, onEdit, children }) => (
+  <div className="review-row">
+    <h4 className="review-row-title">{title}</h4>
+    <div className="review-row-body">{children}</div>
     {onEdit && (
-      <Button onPress={() => onEdit(step)} size="small" variant="tertiary">
-        Change<span className="visually-hidden"> {title.toLowerCase()}</span>
-      </Button>
+      <button className="link-button" onClick={onEdit} type="button">
+        Edit <span className="visually-hidden">{title.toLowerCase()}</span>
+      </button>
     )}
-  </FormSection>
+  </div>
 )
 
+const REVIEW_SUBTITLE =
+  'Check your details before submitting. You can go back and make changes if needed.'
+
 export const ReviewSubmitStep: FC<ReviewProps> = ({ values, user, onEdit }) => {
-  const partners = [PARTNER_NAMES.BCSC, ...(values.notifyIcbc ? [PARTNER_NAMES.ICBC] : [])].join(
-    ', ',
-  )
-  const dateOfBirth = user.birthdate || values.dateOfBirth
+  const services = [PARTNER_NAMES.BCSC, ...(values.notifyIcbc ? [PARTNER_NAMES.ICBC] : [])]
   return (
     <>
-      <ReviewSection
-        rows={[
-          ['Name', user.displayName],
-          ['Date of birth', formatDate(dateOfBirth)],
-          ['Email', user.email || 'No email on file'],
-          ['Current address', formatAddress(user.currentAddress) || 'No address on file'],
-        ]}
-        step={1}
-        title="Your information"
-      />
-      <ReviewSection
-        onEdit={onEdit}
-        rows={[
-          ['Effective date', formatDate(resolveEffectiveDate(values))],
-          ['New residential address', formatAddress(toAddressLike(values.residentialAddress))],
-          [
-            'Mailing address',
-            values.mailingSameAsResidential === false
+      <p className="app-card-description">{REVIEW_SUBTITLE}</p>
+      <div className="review-list">
+        <ReviewRow title="Personal information">
+          <p>{user.displayName}</p>
+          <p>{formatAddress(user.currentAddress)}</p>
+        </ReviewRow>
+        <ReviewRow onEdit={() => onEdit(NEW_ADDRESS_STEP)} title="New address">
+          <p>{formatAddress(toAddressLike(values.residentialAddress))}</p>
+          <p>Effective {formatDate(resolveEffectiveDate(values))}</p>
+        </ReviewRow>
+        <ReviewRow onEdit={() => onEdit(MAILING_ADDRESS_STEP)} title="Mailing address">
+          <p>
+            {values.mailingSameAsResidential === false
               ? formatAddress(toAddressLike(values.mailingAddress))
-              : 'Same as residential address',
-          ],
-        ]}
-        step={2}
-        title="New address"
-      />
-      <ReviewSection
-        onEdit={onEdit}
-        rows={[
-          ['Services to notify', partners],
-          ...(values.notifyIcbc
-            ? ([
-                ['Driverâ€™s licence number', values.icbc.driversLicenseNumber],
-                ['Height', `${values.icbc.heightCm} cm`],
-                ['Weight', `${values.icbc.weightKg} kg`],
-                ['Security keyword', 'â€¢'.repeat(Math.max(values.icbc.securityKeyword.length, 4))],
-              ] as [string, string][])
-            : []),
-        ]}
-        step={5}
-        title="Partner details"
-      />
+              : 'Same as residential address'}
+          </p>
+        </ReviewRow>
+        <ReviewRow onEdit={() => onEdit(PARTNERS_STEP)} title="Selected services">
+          <ul>
+            {services.map((service) => (
+              <li key={service}>{service}</li>
+            ))}
+          </ul>
+        </ReviewRow>
+        {values.notifyIcbc && (
+          <ReviewRow onEdit={() => onEdit(PARTNERS_STEP)} title="Additional information">
+            <p>ICBC driver's license number {values.icbc.driversLicenseNumber}</p>
+          </ReviewRow>
+        )}
+      </div>
     </>
   )
 }

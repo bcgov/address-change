@@ -48,7 +48,7 @@ const STEP_TITLES = [
   'Enter your new residential address',
   'Do you have a different mailing address?',
   'Do you have a valid BC Driver’s License?',
-  'Review and submit',
+  'Review your information',
 ]
 const MAILING_ADDRESS_TITLE = 'Enter your mailing address'
 
