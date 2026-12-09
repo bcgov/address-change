@@ -1,5 +1,5 @@
 import { vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AuthContext, type AuthContextValue } from '@/auth/auth-context'
 import AddressChangeForm from '../AddressChangeForm'
@@ -96,6 +96,41 @@ describe('AddressChangeForm step flow', () => {
     expect(await screen.findByRole('region', { name: 'Collection notice' })).toBeInTheDocument()
   })
 
+  test('move date step requires an option, and a date for a future move', async () => {
+    renderForm({ initialDraft: { idempotencyKey: 'k', step: 2, values: {} } })
+    expect(
+      await screen.findByRole('heading', { name: 'When should this address change take effect?' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Move date')).toBeInTheDocument()
+    expect(
+      screen.getByText('Select the date you want your new address to take effect.'),
+    ).toBeInTheDocument()
+
+    const next = screen.getByRole('button', { name: 'Continue' })
+    expect(next).toBeDisabled()
+    expect(
+      screen.getByRole('radio', { name: /Update my address effective today \(/ }),
+    ).toBeVisible()
+    expect(screen.queryByRole('grid')).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('radio', { name: /Choose a future date/ }))
+    expect(await screen.findByRole('grid')).toBeInTheDocument()
+    expect(next).toBeDisabled()
+
+    const enabled = within(screen.getByRole('grid'))
+      .getAllByRole('button')
+      .filter((el) => el.getAttribute('aria-disabled') !== 'true')
+    expect(enabled.length).toBeGreaterThan(0)
+    expect(enabled.length).toBeLessThanOrEqual(31)
+    const cells = enabled
+    await userEvent.click(cells[cells.length - 1])
+    await waitFor(() => expect(next).toBeEnabled())
+
+    await userEvent.click(screen.getByRole('radio', { name: /Update my address effective today/ }))
+    await waitFor(() => expect(next).toBeEnabled())
+    expect(screen.queryByRole('grid')).not.toBeInTheDocument()
+  })
+
   test('disables continue on the address step until required fields are filled', async () => {
     renderForm({ initialDraft: { idempotencyKey: 'k', step: 3, values: {} } })
     expect(
@@ -168,6 +203,7 @@ describe('AddressChangeForm step flow', () => {
         step: 3,
         values: {
           collectionNoticeAcknowledged: true,
+          effectiveDateOption: 'today',
           residentialAddress: { streetType: 'St' },
         },
       },

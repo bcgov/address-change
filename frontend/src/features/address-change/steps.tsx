@@ -1,6 +1,13 @@
 import type { FC } from 'react'
-import { Controller, type Control } from 'react-hook-form'
-import { Button, InlineAlert, Radio, RadioGroup } from '@bcgov/design-system-react-components'
+import { Controller, useController, type Control } from 'react-hook-form'
+import { parseDate } from '@internationalized/date'
+import {
+  Button,
+  Calendar,
+  InlineAlert,
+  Radio,
+  RadioGroup,
+} from '@bcgov/design-system-react-components'
 import AddressFields from '@/components/common/AddressFields'
 import CheckboxField from '@/components/common/CheckboxField'
 import FormField from '@/components/common/FormField'
@@ -11,7 +18,13 @@ import type { AddressSuggestion } from '@/service/geocoder'
 import { COLLECTION_NOTICE } from './collection-notice'
 import { formatAddress, formatDate, PARTNER_NAMES, toAddressLike } from './format'
 import IcbcLicenceDiagram from './IcbcLicenceDiagram'
-import type { AddressChangeFormValues } from './schema'
+import {
+  addDaysIso,
+  MAX_FUTURE_DAYS,
+  resolveEffectiveDate,
+  todayIso,
+  type AddressChangeFormValues,
+} from './schema'
 
 type FormControl = Control<AddressChangeFormValues>
 
@@ -90,6 +103,54 @@ export const ReviewInformationStep: FC<{
   </FormSection>
 )
 
+const EffectiveDateOptions: FC<{ control: FormControl }> = ({ control }) => {
+  const { field: option } = useController({ control, name: 'effectiveDateOption' })
+  const { field: date } = useController({ control, name: 'effectiveDate' })
+  const todayLabel = new Date().toLocaleDateString('en-US', {
+    month: 'long',
+    day: '2-digit',
+    year: 'numeric',
+  })
+  return (
+    <div className="radio-card-group">
+      <RadioGroup
+        aria-label="When should this address change take effect?"
+        name={option.name}
+        onChange={(value) => {
+          option.onChange(value)
+          date.onChange('')
+        }}
+        value={option.value ?? ''}
+      >
+        <Radio value="today">
+          <strong>Today</strong>
+          <br />
+          Update my address effective today ({todayLabel})
+        </Radio>
+        <Radio value="future">
+          <div className="effective-date-option">
+            <div>
+              <strong>A future date</strong>
+              <br />
+              Choose a future date (up to 30 days from today).
+            </div>
+            {option.value === 'future' && (
+              <div className="effective-date-calendar">
+                <Calendar
+                  aria-label="Effective date"
+                  maxValue={parseDate(addDaysIso(MAX_FUTURE_DAYS))}
+                  minValue={parseDate(todayIso())}
+                  onChange={(value) => date.onChange(value ? value.toString() : '')}
+                  value={date.value ? parseDate(date.value) : null}
+                />
+              </div>
+            )}
+          </div>
+        </Radio>
+      </RadioGroup>
+    </div>
+  )
+}
 export const NewAddressStep: FC<{
   control: FormControl
   page: number
@@ -160,16 +221,12 @@ export const NewAddressStep: FC<{
   }
   if (page === 0) {
     return (
-      <div className="field-grid field-grid--three">
-        <FormField
-          control={control}
-          description="The date your new address takes effect."
-          isRequired
-          label="Effective date"
-          name="effectiveDate"
-          type="date"
-        />
-      </div>
+      <>
+        <p className="app-card-description">
+          Select the date you want your new address to take effect.
+        </p>
+        <EffectiveDateOptions control={control} />
+      </>
     )
   }
   return (
@@ -316,7 +373,7 @@ export const ReviewSubmitStep: FC<ReviewProps> = ({ values, user, onEdit }) => {
       <ReviewSection
         onEdit={onEdit}
         rows={[
-          ['Effective date', formatDate(values.effectiveDate)],
+          ['Effective date', formatDate(resolveEffectiveDate(values))],
           ['New residential address', formatAddress(toAddressLike(values.residentialAddress))],
           [
             'Mailing address',
