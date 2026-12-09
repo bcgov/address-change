@@ -71,24 +71,29 @@ export const ReviewInformationStep: FC<{
   user: UserSummary
 }> = ({ control, user }) => (
   <FormSection
-    description="Check that the information from your BC Services Card is correct."
+    description="Confirm the address we have on file."
     hideTitle
-    title="Review your information"
+    title="Your current address"
   >
-    <dl className="details-list">
-      <dt>Name</dt>
+    <dl className="profile-details">
+      <dt>Full name</dt>
       <dd>{user.displayName}</dd>
-      {user.birthdate && (
-        <>
-          <dt>Date of birth</dt>
-          <dd>{user.birthdate}</dd>
-        </>
-      )}
+      <dt>Date of birth</dt>
+      <dd>{user.birthdate ? formatDate(user.birthdate) : '—'}</dd>
       <dt>Email</dt>
-      <dd>{user.email || 'No email on file'}</dd>
+      <dd>{user.email || '—'}</dd>
+      <dt>Phone number</dt>
+      <dd>{user.phoneNumber || '—'}</dd>
       <dt>Current address</dt>
-      <dd>{formatAddress(user.currentAddress) || 'No address on file'}</dd>
+      <dd>{formatAddress(user.currentAddress) || '—'}</dd>
     </dl>
+    {!user.currentAddress && (
+      <InlineAlert
+        description="You must go to a Service BC office to provide an address before you are eligible to use the Address Change Service."
+        role="alert"
+        variant="danger"
+      />
+    )}
     {!user.birthdate && (
       <div className="field-grid">
         <FormField

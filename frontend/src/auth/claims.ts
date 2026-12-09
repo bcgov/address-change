@@ -15,6 +15,7 @@ export type UserSummary = {
   firstName: string
   lastName: string
   email: string
+  phoneNumber: string
   /** ISO date (YYYY-MM-DD) from the `birthdate` claim, or empty when the IdP doesn't supply it. */
   birthdate: string
   currentAddress: TokenAddress | null
@@ -51,6 +52,7 @@ export function getUserSummary(user: Pick<User, 'profile'>): UserSummary {
     firstName,
     lastName,
     email: str(claims.email),
+    phoneNumber: str(claims.phone_number),
     birthdate: /^\d{4}-\d{2}-\d{2}$/.test(str(claims.birthdate)) ? str(claims.birthdate) : '',
     currentAddress: readAddress(claims),
   }

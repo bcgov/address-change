@@ -32,7 +32,7 @@ import { useRequestDraft } from './useRequestDraft'
 
 export const STEP_LABELS = [
   'Collection notice',
-  'Review your information',
+  'Your current address',
   'Move date',
   'Residential address',
   'Mailing address',
@@ -43,7 +43,7 @@ const LAST_STEP = STEP_LABELS.length - 1
 const MAILING_STEP = 4
 const STEP_TITLES = [
   'Collection notice',
-  'Review your information',
+  'Your current address',
   'When should this address change take effect?',
   'Enter your new residential address',
   'Do you have a different mailing address?',
@@ -363,12 +363,12 @@ const AddressChangeForm: FC<Props> = ({
 
   return (
     <form aria-label="Address change request" noValidate onSubmit={onFormSubmit}>
-      {step > 0 && (
+      {step > 1 && (
         <StepIndicator
-          current={step - 1}
+          current={step - 2}
           isDisabled={isSaving}
-          onSelect={(target) => void goTo(target + 1, { blockOnFailure: false })}
-          steps={STEP_LABELS.slice(1)}
+          onSelect={(target) => void goTo(target + 2, { blockOnFailure: false })}
+          steps={STEP_LABELS.slice(2)}
         />
       )}
       <div className="step-card">
@@ -435,7 +435,9 @@ const AddressChangeForm: FC<Props> = ({
                 </Button>
               )}
               <Button
-                isDisabled={isSaving || !areFieldsValid(currentValues, pageFields)}
+                isDisabled={
+                  isSaving || !areFieldsValid(currentValues, pageFields) || (step === 1 && !user.currentAddress)
+                }
                 onPress={() => void next()}
               >
                 Continue

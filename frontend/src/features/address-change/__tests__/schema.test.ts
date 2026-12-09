@@ -180,6 +180,7 @@ describe('toAddressChangeRequest', () => {
     firstName: 'Jane',
     lastName: 'Doe',
     email: '',
+    phoneNumber: '',
     birthdate: '',
     currentAddress: null,
   }

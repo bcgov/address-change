@@ -277,6 +277,24 @@ fieldset.app-card {
   margin: 0;
 }
 
+.profile-details {
+  display: grid;
+  grid-template-columns: 200px 1fr;
+  margin: 2.5rem 0 var(--layout-margin-large);
+}
+
+.profile-details dt {
+  background: #f1f8fe;
+  font-weight: var(--typography-font-weights-bold);
+  padding: var(--layout-padding-small, 0.5rem) var(--layout-padding-medium);
+}
+
+.profile-details dd {
+  margin: 0;
+  padding: var(--layout-padding-small, 0.5rem) var(--layout-padding-medium);
+  overflow-wrap: anywhere;
+}
+
 .checkbox-group {
   display: flex;
   flex-direction: column;
