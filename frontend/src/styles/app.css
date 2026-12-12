@@ -15,11 +15,89 @@ body {
   padding: var(--layout-padding-xlarge) var(--layout-padding-medium) var(--layout-margin-huge);
 }
 
-.app-header-actions {
+.app-topbar {
+  background: var(--surface-color-background-white);
+  border-bottom: 1px solid var(--surface-color-border-default);
+}
+
+.app-topbar-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 3rem;
+  padding: 0 var(--layout-padding-medium);
+}
+
+.app-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--layout-margin-small);
+  color: var(--typography-color-link);
+  font: var(--typography-regular-small-body);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.app-topbar .app-user-toggle,
+.app-topbar .app-login-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--layout-margin-small);
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--surface-color-border-dark, #606060);
+  border-radius: var(--layout-border-radius-medium, 4px);
+  background: var(--surface-color-background-white);
+  color: var(--typography-color-primary);
+  font: var(--typography-regular-body);
+  text-decoration: none;
+}
+
+.app-user-name {
+  text-transform: uppercase;
+}
+
+.app-topbar .app-user-toggle::after {
+  display: none;
+}
+
+.app-user-toggle.show .app-chevron {
+  transform: rotate(180deg);
+}
+
+.app-topbar .app-user-toggle:hover,
+.app-topbar .app-user-toggle:focus,
+.app-topbar .app-user-toggle:active,
+.app-topbar .app-user-toggle.show,
+.app-topbar .app-login-button:hover {
+  border-color: var(--surface-color-border-dark, #606060);
+  background: var(--surface-color-background-white);
+  color: var(--typography-color-primary);
+}
+
+.app-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--layout-margin-small);
+}
+
+.app-header-title {
   display: flex;
   align-items: center;
   gap: var(--layout-margin-medium);
-  color: var(--surface-color-background-white);
+  margin: 0;
+  color: var(--typography-color-primary);
+  font: var(--typography-bold-h4);
+}
+
+.app-header-title-sub {
+  font-weight: 400;
+}
+
+.app-header-title-divider {
+  align-self: stretch;
+  width: 1px;
+  min-height: 1.5rem;
+  background: var(--surface-color-border-default);
 }
 
 .page-heading {
