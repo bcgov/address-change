@@ -1,3 +1,4 @@
+import { getFreshUser } from '@/auth/auth-service'
 import apiService from '@/service/api-service'
 import type { toAddressChangeRequest } from './schema'
 
@@ -67,6 +68,10 @@ export async function deleteOwnAddressChangeData(): Promise<{ deletedRequests: n
 export async function submitAddressChange(
   body: AddressChangeRequestBody,
 ): Promise<AddressChangeAcknowledgement> {
+  // Refresh first so the token sent with the submission has its full lifetime.
+  if (!(await getFreshUser())) {
+    throw Object.assign(new Error('Session expired'), { response: { status: 401 } })
+  }
   const response = await client().post<AddressChangeAcknowledgement>('/v1/address-change', body, {
     skipServiceUnavailable: true,
   })
