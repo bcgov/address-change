@@ -7,7 +7,7 @@ appVersion: "2.13.1"
 dependencies:
   - name: backup-storage
     condition: backup-storage.enabled
-    version: "0.1.18"
+    version: "0.1.19"
     repository: https://bcgov.github.io/helm-charts
   - name: address-change-db-permissions
     version: "0.2.0"
