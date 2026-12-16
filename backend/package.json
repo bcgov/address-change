@@ -47,7 +47,7 @@
     "@prisma/client": "^7.0.0",
     "@ts-rest/core": "^3.52.1",
     "express-prom-bundle": "^8.0.0",
-    "helmet": "^8.0.0",
+    "helmet": "^9.0.0",
     "jose": "^6.0.0",
     "nest-winston": "^2.0.0",
     "pg": "^8.13.1",
