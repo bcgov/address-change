@@ -81,7 +81,7 @@ jobs:
         run: bash .github/scripts/address-change-context.sh
       - name: Check environment recovery maintenance lock
         if: inputs.environment == 'test' || inputs.environment == 'prod'
-        uses: bcgov/action-oc-runner@111868d1fc50db0a40417ba321d865ef5c931bbd # v1.7.0
+        uses: bcgov/action-oc-runner@09ecfc6141203585ee5fe055a2c6e02b33831971 # v1.7.1
         with:
           oc_namespace: ${{ inputs.namespace || vars.OC_NAMESPACE }}
           oc_server: ${{ vars.OC_SERVER }}
@@ -109,7 +109,7 @@ jobs:
 
       - name: Check Patroni prerequisites
         if: inputs.environment == 'test' || inputs.environment == 'prod'
-        uses: bcgov/action-oc-runner@111868d1fc50db0a40417ba321d865ef5c931bbd # v1.7.0
+        uses: bcgov/action-oc-runner@09ecfc6141203585ee5fe055a2c6e02b33831971 # v1.7.1
         with:
           oc_namespace: ${{ inputs.namespace || vars.OC_NAMESPACE }}
           login_attempts: 7
@@ -167,7 +167,7 @@ jobs:
           triggers: ${{ inputs.triggers }}
       - name: Apply disposable database purge ingress
         if: inputs.environment != 'test' && inputs.environment != 'prod'
-        uses: bcgov/action-oc-runner@111868d1fc50db0a40417ba321d865ef5c931bbd # v1.7.0
+        uses: bcgov/action-oc-runner@09ecfc6141203585ee5fe055a2c6e02b33831971 # v1.7.1
         with:
           oc_namespace: ${{ inputs.namespace || vars.OC_NAMESPACE }}
           login_attempts: 7
@@ -181,7 +181,7 @@ jobs:
       # Flyway rejects edited or reordered migrations on an already-migrated
       # database. Disposable PR databases are rebuilt when the migrations change.
       - name: Reset disposable database if migrations changed
-        uses: bcgov/action-oc-runner@111868d1fc50db0a40417ba321d865ef5c931bbd # v1.7.0
+        uses: bcgov/action-oc-runner@09ecfc6141203585ee5fe055a2c6e02b33831971 # v1.7.1
         with:
           oc_namespace: ${{ inputs.namespace || vars.OC_NAMESPACE }}
           login_attempts: 7
@@ -210,7 +210,7 @@ jobs:
             -p NAME="${{ github.event.repository.name }}"
           triggers: ${{ inputs.triggers }}
       - name: Record migrations hash
-        uses: bcgov/action-oc-runner@111868d1fc50db0a40417ba321d865ef5c931bbd # v1.7.0
+        uses: bcgov/action-oc-runner@09ecfc6141203585ee5fe055a2c6e02b33831971 # v1.7.1
         with:
           oc_namespace: ${{ inputs.namespace || vars.OC_NAMESPACE }}
           login_attempts: 7
@@ -287,7 +287,7 @@ jobs:
       # Recheck here so approving an old run cannot bypass a recovery lock.
       - name: Recheck environment recovery maintenance lock before deployment
         if: inputs.environment == 'test' || inputs.environment == 'prod'
-        uses: bcgov/action-oc-runner@111868d1fc50db0a40417ba321d865ef5c931bbd # v1.7.0
+        uses: bcgov/action-oc-runner@09ecfc6141203585ee5fe055a2c6e02b33831971 # v1.7.1
         with:
           oc_namespace: ${{ inputs.namespace || vars.OC_NAMESPACE }}
           oc_server: ${{ vars.OC_SERVER }}
