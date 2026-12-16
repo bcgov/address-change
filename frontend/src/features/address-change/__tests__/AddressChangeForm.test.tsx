@@ -417,14 +417,38 @@ describe('AddressChangeForm step flow', () => {
   })
 
   test('Save draft shows an error when saving fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
     renderForm({ initialDraft: { idempotencyKey: 'k', step: 3, values: {} } })
     await userEvent.type(await screen.findByLabelText(/Street name/), 'Main')
     vi.mocked(saveAddressChangeDraft).mockRejectedValue(new Error('down'))
     await click('Save draft')
-    expect(await screen.findByText(/could not save/i)).toBeInTheDocument()
+    expect(await screen.findByText(/could not save your draft/i)).toBeInTheDocument()
+    expect(screen.getByText(/could not reach the service/i)).toBeInTheDocument()
+  })
+
+  test('Save draft shows the server reason for a failed save', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    renderForm({ initialDraft: { idempotencyKey: 'k', step: 3, values: {} } })
+    await userEvent.type(await screen.findByLabelText(/Street name/), 'Main')
+    vi.mocked(saveAddressChangeDraft).mockRejectedValue({
+      response: { status: 503, data: { detail: 'Database is busy.' } },
+    })
+    await click('Save draft')
+    expect(await screen.findByText(/Database is busy/)).toBeInTheDocument()
+  })
+
+  test('Save draft offers sign in when the session has expired', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    renderForm({ initialDraft: { idempotencyKey: 'k', step: 3, values: {} } })
+    await userEvent.type(await screen.findByLabelText(/Street name/), 'Main')
+    vi.mocked(saveAddressChangeDraft).mockRejectedValue({ response: { status: 401 } })
+    await click('Save draft')
+    expect(await screen.findByText(/session has expired/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument()
   })
 
   test('shows an error and stays on the step if saving progress fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
     vi.mocked(saveAddressChangeDraft).mockRejectedValue(new Error('down'))
     renderForm()
     await userEvent.click(screen.getByLabelText(/acknowledge the collection notice/))
