@@ -107,6 +107,32 @@ export const describeFailure = (err: unknown): Omit<Failure, 'failedAt'> => {
   }
 }
 
+type SaveError = {
+  variant: 'danger' | 'warning'
+  heading: string
+  reason?: string
+  sessionExpired?: boolean
+}
+
+const isAuthFailure = (err: unknown) => {
+  const status = (err as { response?: { status?: number } }).response?.status
+  return status === 401 || status === 403
+}
+
+const saveError = (
+  err: unknown,
+  heading: string,
+  variant: SaveError['variant'] = 'danger',
+): SaveError => {
+  console.error('Draft save failed', err)
+  return {
+    variant,
+    heading,
+    reason: describeFailure(err).reason,
+    sessionExpired: isAuthFailure(err),
+  }
+}
+
 export type InitialDraft = {
   requestId?: string
   idempotencyKey: string
@@ -129,7 +155,7 @@ const AddressChangeForm: FC<Props> = ({
   onReturnHome,
   onCancel,
 }) => {
-  const { user } = useAuth()
+  const { user, signIn } = useAuth()
   const draft = useRequestDraft(initialDraft?.idempotencyKey)
   const draftAnnouncedRef = useRef(Boolean(initialDraft))
   const [step, setStep] = useState(() => Math.min(Math.max(initialDraft?.step ?? 0, 0), LAST_STEP))
@@ -144,7 +170,7 @@ const AddressChangeForm: FC<Props> = ({
   const [failureCount, setFailureCount] = useState(0)
   const draftIdRef = useRef(initialDraft?.requestId)
   const requestBodyRef = useRef<AddressChangeRequestBody | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<SaveError | null>(null)
   const [isSaving, setIsSaving] = useState(false)
   const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null)
   const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null)
@@ -213,10 +239,11 @@ const AddressChangeForm: FC<Props> = ({
       }
       setAddressPage(page)
       setStep(target)
-    } catch {
+    } catch (err) {
       if (blockOnFailure) {
-        setError('We could not save your progress. Please try again.')
+        setError(saveError(err, 'We could not save your progress.'))
       } else {
+        setError(saveError(err, 'Your last changes were not saved.', 'warning'))
         setAddressPage(page)
         setStep(target)
       }
@@ -262,8 +289,8 @@ const AddressChangeForm: FC<Props> = ({
         draftAnnouncedRef.current = true
         onDraftCreated?.(savedId)
       }
-    } catch {
-      setError('We could not save your draft. Please try again.')
+    } catch (err) {
+      setError(saveError(err, 'We could not save your draft.'))
     } finally {
       setIsSaving(false)
     }
@@ -402,8 +429,16 @@ const AddressChangeForm: FC<Props> = ({
 
           {error && (
             <div className="form-alert" role="alert">
-              <AlertBanner onClose={() => setError(null)} variant="danger">
-                {error}
+              <AlertBanner onClose={() => setError(null)} variant={error.variant}>
+                <strong>{error.heading}</strong> {error.reason ?? 'Please try again.'}
+                {error.sessionExpired && (
+                  <>
+                    {' '}
+                    <button className="link-button" onClick={() => void signIn()} type="button">
+                      Sign in
+                    </button>
+                  </>
+                )}
               </AlertBanner>
             </div>
           )}
