@@ -14,9 +14,9 @@ describe('Layout', () => {
     expect(screen.getAllByRole('main')).toHaveLength(1)
     expect(screen.getByRole('main')).toContainElement(screen.getByText('Page content'))
     expect(
-      screen.getByRole('heading', { level: 1, name: 'Single Digital Gateway Address Change' }),
+      screen.getByRole('heading', { level: 1, name: 'BC Services Address Change' }),
     ).toBeInTheDocument()
-    expect(screen.getByText('Back to Single Digital Gateway')).toBeInTheDocument()
+    expect(screen.getByText('Back to BC Services')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument()
 
     const header = screen.getByRole('banner')

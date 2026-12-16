@@ -77,7 +77,7 @@ const Layout: FC<Props> = ({ children }) => {
           {/* No destination yet */}
           <span className="app-back-link">
             <BackArrowIcon />
-            Back to Single Digital Gateway
+            Back to BC Services
           </span>
           {isAuthenticated ? (
             <Dropdown align="end">
@@ -119,7 +119,7 @@ const Layout: FC<Props> = ({ children }) => {
       >
         <div className="bcds-header--line" />
         <h1 className="app-header-title">
-          <span className="app-header-title-main">Single Digital Gateway</span>{' '}
+          <span className="app-header-title-main">BC Services</span>{' '}
           <span className="app-header-title-divider" aria-hidden="true" />{' '}
           <span className="app-header-title-sub">Address Change</span>
         </h1>
