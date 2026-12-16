@@ -52,6 +52,20 @@ export function getUserManager(): UserManager {
   return manager
 }
 
+/**
+ * Forces a refresh-token grant so the access token has its full lifetime, for requests whose
+ * Authorization header must still be valid when the backend later forwards it. Returns null when
+ * the session can no longer be refreshed.
+ */
+export async function getFreshUser(): Promise<User | null> {
+  try {
+    const user = await getUserManager().signinSilent()
+    return user && !user.expired ? user : null
+  } catch {
+    return null
+  }
+}
+
 /** Returns the signed-in user, or null when there is no valid session. */
 export async function getValidUser(): Promise<User | null> {
   const user = await getUserManager().getUser()
