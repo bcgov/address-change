@@ -18,6 +18,31 @@ describe('formatAddress', () => {
     )
   })
 
+  test('uses the BC standard form without the country', () => {
+    expect(
+      formatAddress({
+        addressLineOne: '123 Main St',
+        addressLineTwo: 'Unit 5',
+        locality: 'Victoria',
+        region: 'BC',
+        postalCode: 'v8v 1a1',
+        country: 'Canada',
+      }),
+    ).toBe('5-123 Main St, Victoria, BC V8V 1A1')
+  })
+
+  test('keeps a line two that is not a unit as its own segment', () => {
+    expect(
+      formatAddress({
+        addressLineOne: '1 Main St',
+        addressLineTwo: 'PO Box 9',
+        locality: 'Victoria',
+        region: 'BC',
+        postalCode: 'V8V 1A1',
+      }),
+    ).toBe('1 Main St, PO Box 9, Victoria, BC V8V 1A1')
+  })
+
   test('returns an empty string for missing addresses', () => {
     expect(formatAddress(null)).toBe('')
     expect(formatAddress(undefined)).toBe('')
