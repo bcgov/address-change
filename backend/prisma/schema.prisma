@@ -84,6 +84,7 @@ model SubmittedAddress {
   isMailingAddressSame   Boolean  @map("is_mailing_address_same")
   mailingAddressLineOne  String?  @map("mailing_address_line_one")
   mailingAddressLineTwo  String?  @map("mailing_address_line_two")
+  oldBcscAddress         String?  @map("old_bcsc_address")
   oldAddressFlag         String?  @map("old_address_flag")
   oldUnitNumber          String?  @map("old_unit_number")
   oldStreetNumber        String?  @map("old_street_number")

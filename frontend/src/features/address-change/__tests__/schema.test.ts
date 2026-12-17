@@ -183,7 +183,13 @@ describe('toAddressChangeRequest', () => {
     phoneNumber: '',
     birthdate: '',
     currentAddress: null,
+    bcscAddress: '1 Old Rd\nUnit 3',
   }
+
+  test('sends the BC Services Card address as received on the old address', () => {
+    const body = toAddressChangeRequest(filled(), user, 'key-1')
+    expect(body.oldAddress.bcscAddress).toBe('1 Old Rd\nUnit 3')
+  })
 
   test('omits mailing address when same and includes the idempotency key', () => {
     const body = toAddressChangeRequest(filled(), user, 'key-1')
