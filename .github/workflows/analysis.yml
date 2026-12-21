@@ -44,7 +44,7 @@ jobs:
             npm run format:check
             npm run test:cov
           dir: backend
-          node_version: "26"
+          node_version: "26.15.1"
           dep_scan: warn
           supply_scan: true
           # Both reports are required for the combined SonarCloud analysis.
@@ -74,7 +74,7 @@ jobs:
             npm run format:check
             npm run test:cov
           dir: frontend
-          node_version: "26"
+          node_version: "26.15.1"
           dep_scan: warn
           supply_scan: true
           # Both reports are required for the combined SonarCloud analysis.
