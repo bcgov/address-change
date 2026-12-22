@@ -12,7 +12,8 @@ body {
   box-sizing: border-box;
   max-width: 62rem;
   margin: 0 auto;
-  padding: var(--layout-padding-xlarge) var(--layout-padding-medium) var(--layout-margin-huge);
+  padding: var(--layout-padding-xlarge) var(--layout-padding-medium)
+    var(--layout-margin-huge);
 }
 
 .app-topbar {
@@ -224,7 +225,9 @@ fieldset.app-card {
   color: #176fd3;
 }
 
-.address-page .address-search input[type='search']::-webkit-search-cancel-button {
+.address-page
+  .address-search
+  input[type="search"]::-webkit-search-cancel-button {
   display: none;
 }
 
@@ -901,7 +904,7 @@ fieldset.app-card {
   left: -50%;
   height: 2px;
   background: var(--surface-color-border-default, #d8d8d8);
-  content: '';
+  content: "";
 }
 
 .step-indicator li.is-complete::before,
@@ -1113,9 +1116,53 @@ fieldset.app-card {
 }
 
 .start-box {
+  display: flex;
+  align-items: center;
+  gap: var(--layout-margin-xlarge, 3rem);
   padding: var(--layout-padding-large);
   border: 1px solid var(--surface-color-border-default);
   border-radius: 0;
+}
+
+.start-box-art {
+  flex: 0 1 22rem;
+  min-width: 0;
+  width: 22rem;
+  max-width: 45%;
+}
+
+.start-box-content {
+  flex: 1;
+}
+
+@media (max-width: 640px) {
+  .start-box {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .start-box-art {
+    max-width: 100%;
+  }
+}
+
+.start-another {
+  display: flex;
+  align-items: center;
+  gap: var(--layout-margin-large);
+  margin-top: var(--layout-margin-medium);
+  padding: var(--layout-padding-medium);
+  border: 1px solid var(--surface-color-border-default);
+}
+
+.start-another-art {
+  width: 10rem;
+  max-width: 25%;
+}
+
+.start-another p {
+  flex: 1;
+  margin: 0;
 }
 
 .start-box h2 {
@@ -1192,7 +1239,84 @@ fieldset.app-card {
 }
 
 .request-tag--completed {
-  background: #dff0e3;
+  background: #42814a;
+  color: #fff;
+}
+
+.request-tag--rejected {
+  background: #ce3e39;
+  color: #fff;
+}
+
+.request-summary-service {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.request-service-dot {
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 50%;
+}
+
+.request-service-dot--success {
+  background: #42814a;
+}
+
+.request-service-dot--failed {
+  background: #ce3e39;
+}
+
+.request-info-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--layout-margin-medium);
+  margin-top: var(--layout-margin-medium);
+}
+
+@media (max-width: 640px) {
+  .request-info-cards {
+    grid-template-columns: 1fr;
+  }
+}
+
+.request-info-card {
+  display: flex;
+  gap: var(--layout-margin-medium);
+  padding: var(--layout-padding-medium);
+  border: 1px solid var(--surface-color-border-default);
+}
+
+.request-info-card h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+  font-weight: var(--typography-font-weights-bold);
+}
+
+.request-info-card p {
+  margin: 0;
+}
+
+.request-info-link {
+  color: #1a5a96;
+  text-decoration: underline;
+}
+
+.request-info-icon {
+  flex: none;
+  width: 3.5rem;
+  height: 3.5rem;
+  background: #d9d9d9;
+}
+
+.request-info-icon--circle {
+  border-radius: 50%;
+}
+
+.request-info-icon--triangle {
+  background: #d9d9d9;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
 }
 
 .completed-requests {
@@ -1204,8 +1328,8 @@ fieldset.app-card {
 }
 
 .request-tag--progress {
-  background: #f6fff8;
-  border: 1px solid #b8dfc0;
+  background: #013366;
+  color: #fff;
 }
 
 .request-actions {
