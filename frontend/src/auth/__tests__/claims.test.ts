@@ -26,6 +26,7 @@ describe('getUserSummary', () => {
       firstName: 'Jane',
       phoneNumber: '250-555-0123',
       birthdate: '1983-10-16',
+      bcscAddress: '1 Main St\nUnit 2',
       currentAddress: {
         addressLineOne: '1 Main St',
         addressLineTwo: 'Unit 2',

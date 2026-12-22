@@ -2,6 +2,10 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import { Injectable, ServiceUnavailableException } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 
+// Shown to users, so it must not expose key or configuration details.
+const TEMPORARY_PROBLEM =
+  "We're having a temporary problem saving your request. Please try again later."
+
 type Envelope = { v: number; keyId: string; iv: string; tag: string; ciphertext: string }
 
 @Injectable()
@@ -36,7 +40,7 @@ export class RequestEncryptionService {
       }
       return Buffer.from(JSON.stringify(envelope), 'utf8')
     } catch {
-      throw new ServiceUnavailableException('Request encryption is unavailable')
+      throw new ServiceUnavailableException(TEMPORARY_PROBLEM)
     }
   }
 
@@ -55,7 +59,7 @@ export class RequestEncryptionService {
         cipher.final(),
       ]).toString('utf8')
     } catch {
-      throw new ServiceUnavailableException('Stored request cannot be read securely')
+      throw new ServiceUnavailableException(TEMPORARY_PROBLEM)
     }
   }
 }

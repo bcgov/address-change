@@ -30,6 +30,11 @@ const structuredAddressSchema = addressSchema.extend({
   streetDirection: optionalPart,
 })
 
+/** The old address also carries the BC Services Card value exactly as received, before splitting. */
+const oldAddressSchema = structuredAddressSchema.extend({
+  bcscAddress: z.string().max(1000).nullable().optional(),
+})
+
 const personSchema = z
   .object({
     firstName: nonBlankString,
@@ -57,7 +62,7 @@ export const addressChangeRequestSchema = z
     effectiveDate: z.string().date(),
     isBillingAddressSame: z.boolean(),
     person: personSchema,
-    oldAddress: structuredAddressSchema,
+    oldAddress: oldAddressSchema,
     newAddress: structuredAddressSchema,
     mailingAddress: structuredAddressSchema.optional(),
     notificationIntent: z
@@ -213,8 +218,8 @@ export const addressChangeContract = contract.router({
             submittedAt: EXAMPLE_TIMESTAMP,
             updatedAt: EXAMPLE_TIMESTAMP,
             draftStep: null,
-            oldAddress: '1234 Sample Street, Victoria, BC, V8V 1A1',
-            newAddress: '5678 Sample Avenue, Victoria, BC, V8V 1A1',
+            oldAddress: '1234 Sample Street, Victoria, BC V8V 1A1',
+            newAddress: '5678 Sample Avenue, Victoria, BC V8V 1A1',
             operations: [{ partnerCode: 'ICBC', deliveryMode: 'API', status: 'DELIVERED' }],
           },
         ],
