@@ -7,19 +7,27 @@ type AddressLike = {
   country?: string
 }
 
-export const formatAddress = (address: AddressLike | null | undefined): string =>
-  address
-    ? [
-        address.addressLineOne,
-        address.addressLineTwo,
-        address.locality,
-        address.region,
-        address.postalCode,
-        address.country,
-      ]
-        .filter(Boolean)
-        .join(', ')
-    : ''
+const UNIT_PREFIX = /^(?:unit|suite|apt|apartment|#)\s*/i
+
+/**
+ * Single-line address in the BC standard form: `UNIT-CIVIC STREET, CITY, BC POSTAL`.
+ * A line two that is a unit is merged into the street line; anything else follows it.
+ * The country is omitted because every address is in British Columbia.
+ */
+export const formatAddress = (address: AddressLike | null | undefined): string => {
+  if (!address) return ''
+  const lineOne = address.addressLineOne?.trim() ?? ''
+  const lineTwo = address.addressLineTwo?.trim() ?? ''
+  const unit = lineTwo && lineOne ? lineTwo.replace(UNIT_PREFIX, '') : ''
+  const isUnit = lineTwo !== '' && lineOne !== '' && UNIT_PREFIX.test(lineTwo) && unit !== ''
+  const street = isUnit ? `${unit}-${lineOne}` : lineOne
+  const regionAndPostal = [address.region?.trim(), address.postalCode?.trim().toUpperCase()]
+    .filter(Boolean)
+    .join(' ')
+  return [street, isUnit ? '' : lineTwo, address.locality?.trim(), regionAndPostal]
+    .filter(Boolean)
+    .join(', ')
+}
 
 type StructuredAddress = {
   unit?: string

@@ -329,6 +329,7 @@ export function toAddressChangeRequest(
     },
     oldAddress: {
       ...toApiAddress(user.currentAddress ?? {}),
+      bcscAddress: user.bcscAddress || undefined,
       unitNumber: oldParts?.unit || undefined,
       streetNumber: oldParts?.streetNumber || undefined,
       streetName: oldParts?.streetName || undefined,

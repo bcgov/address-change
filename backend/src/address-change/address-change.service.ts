@@ -38,16 +38,27 @@ type RequestSummaryRow = {
 
 type SummaryDetails = Pick<AddressChangeSummary, 'draftStep' | 'oldAddress' | 'newAddress'>
 
+const UNIT_PREFIX = /^(?:unit|suite|apt|apartment|#)\s*/i
+
+/** Single-line BC standard form (`UNIT-CIVIC STREET, CITY, BC POSTAL`), without the country. */
 const addressLine = (value: unknown): string | null => {
   if (!value || typeof value !== 'object') return null
   const address = value as Record<string, unknown>
+  const part = (field: string) =>
+    typeof address[field] === 'string' ? (address[field] as string).trim() : ''
+  const lineOne = part('addressLineOne')
+  const lineTwo = part('addressLineTwo')
+  const unit = lineOne ? lineTwo.replace(UNIT_PREFIX, '') : ''
+  const isUnit = lineTwo !== '' && lineOne !== '' && UNIT_PREFIX.test(lineTwo) && unit !== ''
+  const regionAndPostal = [part('region'), part('postalCode').toUpperCase()]
+    .filter(Boolean)
+    .join(' ')
   const text = [
-    address.addressLineOne,
-    address.addressLineTwo,
-    address.locality,
-    address.region,
-    address.postalCode,
-  ].filter((part): part is string => typeof part === 'string' && part.trim().length > 0)
+    isUnit ? `${unit}-${lineOne}` : lineOne,
+    isUnit ? '' : lineTwo,
+    part('locality'),
+    regionAndPostal,
+  ].filter(Boolean)
   return text.length ? text.join(', ') : null
 }
 
@@ -353,7 +364,7 @@ export class AddressChangeService {
              new_street_direction, mailing_unit_number, mailing_street_number,
              mailing_street_name, mailing_street_type, mailing_street_direction,
              old_unit_number, old_street_number, old_street_name, old_street_type,
-             old_street_direction)
+             old_street_direction, old_bcsc_address)
           VALUES (${requestId}::uuid, ${old.addressLineOne}, ${old.addressLineTwo ?? null},
                   ${old.locality}, ${old.region}, ${old.postalCode}, ${old.country},
                   ${next.addressLineOne}, ${next.addressLineTwo ?? null}, ${next.locality},
@@ -367,7 +378,8 @@ export class AddressChangeService {
                   ${mailing?.streetName ?? null}, ${mailing?.streetType ?? null},
                   ${mailing?.streetDirection ?? null},
                   ${old.unitNumber ?? null}, ${old.streetNumber ?? null}, ${old.streetName ?? null},
-                  ${old.streetType ?? null}, ${old.streetDirection ?? null})`
+                  ${old.streetType ?? null}, ${old.streetDirection ?? null},
+                  ${old.bcscAddress ?? null})`
         for (const partner of partners) {
           await tx.$executeRaw`
             INSERT INTO address_change.processing_operation

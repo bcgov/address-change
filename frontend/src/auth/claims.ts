@@ -19,11 +19,19 @@ export type UserSummary = {
   /** ISO date (YYYY-MM-DD) from the `birthdate` claim, or empty when the IdP doesn't supply it. */
   birthdate: string
   currentAddress: TokenAddress | null
+  /** The BC Services Card `street_address` claim exactly as received, or empty when absent. */
+  bcscAddress: string
 }
 
 type Claims = Record<string, unknown>
 
 const str = (value: unknown): string => (typeof value === 'string' ? value.trim() : '')
+
+function readBcscAddress(claims: Claims): string {
+  const nested = typeof claims.address === 'object' && claims.address !== null ? claims.address : {}
+  const raw = (nested as Claims).street_address ?? claims.street_address
+  return typeof raw === 'string' ? raw : ''
+}
 
 function readAddress(claims: Claims): TokenAddress | null {
   // Standard OIDC `address` claim may be an object; some providers send it flat.
@@ -55,5 +63,6 @@ export function getUserSummary(user: Pick<User, 'profile'>): UserSummary {
     phoneNumber: str(claims.phone_number),
     birthdate: /^\d{4}-\d{2}-\d{2}$/.test(str(claims.birthdate)) ? str(claims.birthdate) : '',
     currentAddress: readAddress(claims),
+    bcscAddress: readBcscAddress(claims),
   }
 }

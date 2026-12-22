@@ -26,6 +26,7 @@ const auth: AuthContextValue = {
     email: 'jane@example.com',
     phoneNumber: '250-555-0123',
     birthdate: '1983-10-16',
+    bcscAddress: '9 Old Rd',
     currentAddress: {
       addressLineOne: '9 Old Rd',
       addressLineTwo: '',
@@ -107,7 +108,7 @@ describe('AddressChangeForm step flow', () => {
     expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(screen.getByText('jane@example.com')).toBeInTheDocument()
-    expect(screen.getByText(/9 Old Rd, Sooke, BC, V9Z 0A1, Canada/)).toBeInTheDocument()
+    expect(screen.getByText(/9 Old Rd, Sooke, BC V9Z 0A1/)).toBeInTheDocument()
     expect(saveAddressChangeDraft).toHaveBeenCalledWith(
       expect.any(String),
       expect.objectContaining({ step: 1 }),
@@ -267,7 +268,7 @@ describe('AddressChangeForm step flow', () => {
     await userEvent.type(screen.getByLabelText(/Security keyword/), 'Smith')
     await click('Continue')
 
-    expect(await screen.findByText('1 Main St, Victoria, BC, V8V 1A1, Canada')).toBeInTheDocument()
+    expect(await screen.findByText('1 Main St, Victoria, BC V8V 1A1')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Review your information' })).toBeInTheDocument()
     expect(screen.getByText(/Check your details before submitting/)).toBeInTheDocument()
     expect(screen.getByText("ICBC driver's license number 1234567")).toBeInTheDocument()
@@ -417,14 +418,38 @@ describe('AddressChangeForm step flow', () => {
   })
 
   test('Save draft shows an error when saving fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
     renderForm({ initialDraft: { idempotencyKey: 'k', step: 3, values: {} } })
     await userEvent.type(await screen.findByLabelText(/Street name/), 'Main')
     vi.mocked(saveAddressChangeDraft).mockRejectedValue(new Error('down'))
     await click('Save draft')
-    expect(await screen.findByText(/could not save/i)).toBeInTheDocument()
+    expect(await screen.findByText(/could not save your draft/i)).toBeInTheDocument()
+    expect(screen.getByText(/could not reach the service/i)).toBeInTheDocument()
+  })
+
+  test('Save draft shows the server reason for a failed save', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    renderForm({ initialDraft: { idempotencyKey: 'k', step: 3, values: {} } })
+    await userEvent.type(await screen.findByLabelText(/Street name/), 'Main')
+    vi.mocked(saveAddressChangeDraft).mockRejectedValue({
+      response: { status: 503, data: { detail: 'Database is busy.' } },
+    })
+    await click('Save draft')
+    expect(await screen.findByText(/Database is busy/)).toBeInTheDocument()
+  })
+
+  test('Save draft offers sign in when the session has expired', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    renderForm({ initialDraft: { idempotencyKey: 'k', step: 3, values: {} } })
+    await userEvent.type(await screen.findByLabelText(/Street name/), 'Main')
+    vi.mocked(saveAddressChangeDraft).mockRejectedValue({ response: { status: 401 } })
+    await click('Save draft')
+    expect(await screen.findByText(/session has expired/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument()
   })
 
   test('shows an error and stays on the step if saving progress fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
     vi.mocked(saveAddressChangeDraft).mockRejectedValue(new Error('down'))
     renderForm()
     await userEvent.click(screen.getByLabelText(/acknowledge the collection notice/))
