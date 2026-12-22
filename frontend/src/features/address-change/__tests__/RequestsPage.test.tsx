@@ -159,8 +159,8 @@ describe('RequestsPage', () => {
     expect(screen.getByText('Contact us')).toBeInTheDocument()
     expect(screen.getByText('ICBC')).toBeInTheDocument()
     expect(screen.getByText('MSP')).toBeInTheDocument()
-    expect(screen.getByRole('img', { name: 'Completed' })).toBeInTheDocument()
-    expect(screen.queryByRole('img', { name: 'Failed' })).not.toBeInTheDocument()
+    expect(screen.getByText('Completed')).toBeInTheDocument()
+    expect(screen.queryByText('Failed')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Delete request' })).not.toBeInTheDocument()
   })
 
@@ -261,7 +261,7 @@ describe('RequestsPage', () => {
     expect(screen.getByText('Rejected', { selector: '.request-tag' })).toBeInTheDocument()
     expect(screen.queryByText('In progress')).not.toBeInTheDocument()
     expect(screen.queryByText("What's happening now?")).not.toBeInTheDocument()
-    expect(screen.getByRole('img', { name: 'Failed' })).toBeInTheDocument()
+    expect(screen.getByText('Failed')).toBeInTheDocument()
   })
 
   test('shows a success dot for a completed service and no dot for a pending one', async () => {
@@ -275,7 +275,7 @@ describe('RequestsPage', () => {
       }),
     ])
     render(<RequestsPage />)
-    expect(await screen.findAllByRole('img', { name: 'Completed' })).toHaveLength(1)
+    expect(await screen.findAllByText('Completed')).toHaveLength(1)
     expect(screen.getByText('MSP')).toBeInTheDocument()
     expect(screen.queryByText('Rejected', { selector: '.request-tag' })).not.toBeInTheDocument()
   })

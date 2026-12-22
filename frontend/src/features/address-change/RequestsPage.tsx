@@ -42,13 +42,10 @@ const Section: FC<{ title: string; children: ReactNode }> = ({ title, children }
 const RequestSummary: FC<{ request: AddressChangeSummary }> = ({ request }) => {
   const isDraft = request.status === 'DRAFT'
   const isCompleted = TERMINAL_STATUSES.includes(request.status)
-  const tag = isDraft
-    ? { className: 'request-tag--draft', label: 'Draft' }
-    : isRejected(request)
-      ? { className: 'request-tag--rejected', label: 'Rejected' }
-      : isCompleted
-        ? { className: 'request-tag--completed', label: 'Submitted' }
-        : { className: 'request-tag--progress', label: 'In progress' }
+  let tag = { className: 'request-tag--progress', label: 'In progress' }
+  if (isDraft) tag = { className: 'request-tag--draft', label: 'Draft' }
+  else if (isRejected(request)) tag = { className: 'request-tag--rejected', label: 'Rejected' }
+  else if (isCompleted) tag = { className: 'request-tag--completed', label: 'Submitted' }
   return (
     <div className="request-summary">
       <div className="request-summary-header">
@@ -81,11 +78,13 @@ const RequestSummary: FC<{ request: AddressChangeSummary }> = ({ request }) => {
                   <p key={op.partnerCode} className="request-summary-service">
                     {PARTNER_LABELS[op.partnerCode] ?? op.partnerCode}
                     {OPERATION_DOT[op.status] && (
-                      <span
-                        className={`request-service-dot ${OPERATION_DOT[op.status].className}`}
-                        role="img"
-                        aria-label={OPERATION_DOT[op.status].label}
-                      />
+                      <>
+                        <span
+                          aria-hidden="true"
+                          className={`request-service-dot ${OPERATION_DOT[op.status].className}`}
+                        />
+                        <span className="visually-hidden">{OPERATION_DOT[op.status].label}</span>
+                      </>
                     )}
                   </p>
                 ))
@@ -95,6 +94,34 @@ const RequestSummary: FC<{ request: AddressChangeSummary }> = ({ request }) => {
         )}
       </div>
     </div>
+  )
+}
+
+const renderActiveAlert = (active: AddressChangeSummary) => {
+  if (active.status === 'DRAFT') {
+    return (
+      <InlineAlert
+        description="You can continue your address change from the last completed step."
+        title={`Your draft is saved for the next ${draftDaysRemaining(active.updatedAt)} days.`}
+        variant="info"
+      />
+    )
+  }
+  if (isRejected(active)) {
+    return (
+      <InlineAlert
+        description="One or more services could not accept your new address. Check the services below."
+        title="Your address change was rejected."
+        variant="danger"
+      />
+    )
+  }
+  return (
+    <InlineAlert
+      description="Your address change is in progress. Check back in a few days."
+      title="What's happening now?"
+      variant="info"
+    />
   )
 }
 
@@ -148,27 +175,7 @@ const RequestsPage: FC = () => {
         )}
         {ready && active && (
           <>
-            <div className="request-alert">
-              {isDraft ? (
-                <InlineAlert
-                  description="You can continue your address change from the last completed step."
-                  title={`Your draft is saved for the next ${draftDaysRemaining(active.updatedAt)} days.`}
-                  variant="info"
-                />
-              ) : isRejected(active) ? (
-                <InlineAlert
-                  description="One or more services could not accept your new address. Check the services below."
-                  title="Your address change was rejected."
-                  variant="danger"
-                />
-              ) : (
-                <InlineAlert
-                  description="Your address change is in progress. Check back in a few days."
-                  title="What's happening now?"
-                  variant="info"
-                />
-              )}
-            </div>
+            <div className="request-alert">{renderActiveAlert(active)}</div>
             <RequestSummary request={active} />
             {!isDraft && (
               <div className="request-info-cards">
