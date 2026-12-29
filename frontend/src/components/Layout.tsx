@@ -72,6 +72,9 @@ const Layout: FC<Props> = ({ children }) => {
 
   return (
     <div className="d-flex flex-column min-vh-100">
+      <a className="skip-link" href="#main-content">
+        Skip to main content
+      </a>
       <div className="app-topbar">
         <div className="app-topbar-inner">
           {/* No destination yet */}
@@ -110,13 +113,7 @@ const Layout: FC<Props> = ({ children }) => {
           )}
         </div>
       </div>
-      <Header
-        skipLinks={[
-          <a href="#main-content" key="skip-main">
-            Skip to main content
-          </a>,
-        ]}
-      >
+      <Header>
         <div className="bcds-header--line" />
         <h1 className="app-header-title">
           <span className="app-header-title-main">BC Services</span>{' '}

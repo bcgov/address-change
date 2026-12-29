@@ -15,6 +15,8 @@
     "format:check": "biome format .",
     "test:unit": "vitest --mode test",
     "test:cov": "vitest run --mode test --coverage",
+    "test:a11y": "playwright test e2e/accessibility.spec.ts",
+    "lighthouse": "lhci autorun",
     "build": "vite build"
   },
   "dependencies": {
@@ -43,7 +45,9 @@
     "node": ">=22.0.0"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.11",
+    "@axe-core/playwright": "^4.14.1",
+    "@biomejs/biome": "2.6.12",
+    "@lhci/cli": "^0.18.0",
     "@playwright/test": "^1.66.1",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.0.0",
@@ -55,7 +59,8 @@
     "jsdom": "^31.0.0",
     "sass": "^1.85.1",
     "typescript": "^6.0.0",
-    "vitest": "^5.0.0"
+    "vitest": "^5.0.0",
+    "vitest-axe": "^0.1.0"
   },
   "overrides": {
     "rollup@<4.22.4": "^4.22.4",
