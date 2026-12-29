@@ -42,11 +42,10 @@ export const CollectionNoticeStep: FC<{ control: FormControl }> = ({ control }) 
     hideTitle
     title="Collection notice"
   >
-    <div
+    <section
       aria-label="Collection notice"
       className="collection-notice"
-      role="region"
-      // Scrollable regions must be keyboard focusable.
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable regions must be keyboard focusable (WCAG 2.1.1)
       tabIndex={0}
     >
       {COLLECTION_NOTICE.map((section) => (
@@ -57,7 +56,7 @@ export const CollectionNoticeStep: FC<{ control: FormControl }> = ({ control }) 
           ))}
         </div>
       ))}
-    </div>
+    </section>
     <CheckboxField
       control={control}
       label="I have read and acknowledge the collection notice"

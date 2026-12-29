@@ -1,8 +1,9 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.6.3/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.12/schema.json",
   "files": {
     "includes": [
       "src/**/*.{ts,tsx}",
+      "e2e/**/*.ts",
       "!src/routeTree.gen.ts",
       "!**/public",
       "!**/dist",
@@ -45,8 +46,24 @@
         }
       },
       "a11y": {
-        "useSemanticElements": "off",
-        "noNoninteractiveTabindex": "off"
+        "noAriaHiddenOnFocusable": "error",
+        "noAutofocus": "error",
+        "noLabelWithoutControl": "error",
+        "noNoninteractiveTabindex": "error",
+        "noPositiveTabindex": "error",
+        "noRedundantAlt": "error",
+        "noSvgWithoutTitle": "error",
+        "useAltText": "error",
+        "useAriaPropsForRole": "error",
+        "useButtonType": "error",
+        "useHeadingContent": "error",
+        "useIframeTitle": "error",
+        "useKeyWithClickEvents": "error",
+        "useKeyWithMouseEvents": "error",
+        "useMediaCaption": "error",
+        "useSemanticElements": "error",
+        "useValidAnchor": "error",
+        "useValidAriaRole": "error"
       },
       "style": {
         "noNonNullAssertion": "off",

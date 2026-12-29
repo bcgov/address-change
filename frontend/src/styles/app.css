@@ -83,11 +83,55 @@ body {
 
 .app-header-title {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--layout-margin-medium);
   margin: 0;
   color: var(--typography-color-primary);
   font: var(--typography-bold-h4);
+}
+
+/* The design-system footer sets min-widths wider than a 320px viewport (WCAG 1.4.10 reflow). */
+.bcds-footer.bcds-footer > .bcds-footer--container > .bcds-footer--container-content > .bcds-footer--logo-links > .bcds-footer--logo {
+  min-width: 0;
+}
+
+.bcds-footer.bcds-footer > .bcds-footer--container > .bcds-footer--container-content > .bcds-footer--logo-links.horizontal > .bcds-footer--links {
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (max-width: 480px) {
+  .bcds-header--container {
+    flex-wrap: wrap;
+  }
+
+  .app-header-title {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+  }
+
+  .app-header-title-divider {
+    display: none;
+  }
+}
+
+.skip-link {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1000;
+  padding: var(--layout-padding-small, 0.5rem) var(--layout-padding-medium, 1rem);
+  background: var(--surface-color-background-white);
+  color: var(--typography-color-link);
+  transform: translateY(-100%);
+}
+
+.skip-link:focus {
+  transform: none;
+  outline: 2px solid var(--surface-color-border-active, #2e5dd7);
+  outline-offset: -2px;
 }
 
 .app-header-title-sub {

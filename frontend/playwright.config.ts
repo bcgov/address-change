@@ -23,7 +23,7 @@ export default defineConfig({
   reporter: [
     ['line'],
     ['list', { printSteps: true }],
-    ['html', { open: 'always' }],
+    ['html', { open: process.env.CI ? 'never' : 'on-failure' }],
   ],
   /* Shared settings for all the projects below. See https://playwright.dev/docs/api/class-testoptions. */
   use: {
@@ -58,5 +58,11 @@ export default defineConfig({
           : undefined,
       },
     },
+    // Screen readers are commonly paired with Firefox (NVDA/JAWS) and Safari (VoiceOver),
+    // and touch targets and reflow need a mobile viewport.
+    { name: 'firefox', use: { ...devices['Desktop Firefox'], baseURL: baseURL } },
+    { name: 'webkit', use: { ...devices['Desktop Safari'], baseURL: baseURL } },
+    { name: 'mobile-chrome', use: { ...devices['Pixel 7'], baseURL: baseURL } },
+    { name: 'mobile-safari', use: { ...devices['iPhone 14'], baseURL: baseURL } },
   ],
 })

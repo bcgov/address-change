@@ -11,8 +11,8 @@ const NotFound: FC = () => {
   }
   return (
     <div className="d-flex flex-column justify-content-center align-items-center">
-      <h1>404</h1>
-      <h6>The page you’re looking for does not exist.</h6>
+      <h2>404</h2>
+      <p>The page you’re looking for does not exist.</p>
       <Button name="homeBtn" id="homeBtn" onClick={() => buttonClicked()} variant="contained">
         Back Home
       </Button>

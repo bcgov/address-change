@@ -433,3 +433,8 @@ docs/dist/
 docs/.astro/
 docs/public/openapi/prod.json
 docs/src/data/spec-dates.json
+
+# Frontend test artifacts
+frontend/test-results/
+frontend/playwright-report/
+frontend/.lighthouseci/
