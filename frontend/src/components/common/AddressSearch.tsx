@@ -54,33 +54,48 @@ const AddressSearch: FC<Props> = ({
   }
 
   const listRef = useRef<HTMLUListElement>(null)
+  const containerRef = useRef<HTMLDivElement>(null)
 
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const buttons = Array.from(listRef.current?.querySelectorAll('button') ?? [])
-    const index = buttons.indexOf(document.activeElement as HTMLButtonElement)
-    const inInput = (event.target as HTMLElement).tagName === 'INPUT'
-    if (event.key === 'ArrowDown' && buttons.length > 0) {
+  const focusInput = () => containerRef.current?.querySelector('input')?.focus()
+  const clear = () => {
+    setQuery('')
+    setResults([])
+    focusInput()
+  }
+  const resultButtons = () => Array.from(listRef.current?.querySelectorAll('button') ?? [])
+
+  const onInputKeyDown = (event: KeyboardEvent) => {
+    if (event.key === 'ArrowDown' && results.length > 0) {
       event.preventDefault()
-      buttons[Math.min(index + 1, buttons.length - 1)].focus()
-    } else if (event.key === 'ArrowUp' && index >= 0) {
-      event.preventDefault()
-      if (index === 0) (event.currentTarget.querySelector('input') as HTMLInputElement).focus()
-      else buttons[index - 1].focus()
-    } else if (event.key === 'Enter' && inInput) {
+      resultButtons()[0]?.focus()
+    } else if (event.key === 'Enter') {
       // Enter in the search box must not submit the wizard form.
       event.preventDefault()
       if (results.length > 0) choose(results[0])
     } else if (event.key === 'Escape' && (query || results.length > 0)) {
       event.preventDefault()
-      setQuery('')
-      setResults([])
-      ;(event.currentTarget.querySelector('input') as HTMLInputElement).focus()
+      clear()
+    }
+  }
+
+  const onResultKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const buttons = resultButtons()
+    const index = buttons.indexOf(event.currentTarget)
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      buttons[Math.min(index + 1, buttons.length - 1)].focus()
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      if (index === 0) focusInput()
+      else buttons[index - 1].focus()
+    } else if (event.key === 'Escape') {
+      event.preventDefault()
+      clear()
     }
   }
 
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: delegates arrow-key navigation to the search input and its result buttons
-    <div className="address-search" onKeyDown={onKeyDown}>
+    <div className="address-search" ref={containerRef}>
       <TextField
         autoComplete="off"
         description={description}
@@ -102,6 +117,7 @@ const AddressSearch: FC<Props> = ({
         }
         label={label}
         onChange={setQuery}
+        onKeyDown={onInputKeyDown}
         type="search"
         value={query}
       />
@@ -124,7 +140,7 @@ const AddressSearch: FC<Props> = ({
         >
           {results.map((suggestion) => (
             <li key={suggestion.label}>
-              <button onClick={() => choose(suggestion)} type="button">
+              <button onClick={() => choose(suggestion)} onKeyDown={onResultKeyDown} type="button">
                 {suggestion.label}
               </button>
             </li>
