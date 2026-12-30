@@ -29,7 +29,7 @@ backupRole:
 provisioning:
   # Includes image pull/startup time as well as database reconciliation.
   activeDeadlineSeconds: 600
-  image: postgres:18.7-alpine
+  image: postgres:19.0-alpine
   resources:
     requests: {cpu: 10m, memory: 32Mi}
     limits: {cpu: 100m, memory: 128Mi}
