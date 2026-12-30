@@ -132,26 +132,22 @@ const EffectiveDateOptions: FC<{ control: FormControl }> = ({ control }) => {
           Update my address effective today ({todayLabel})
         </Radio>
         <Radio value="future">
-          <div className="effective-date-option">
-            <div>
-              <strong>A future date</strong>
-              <br />
-              Choose a future date (up to 30 days from today).
-            </div>
-            {option.value === 'future' && (
-              <div className="effective-date-calendar">
-                <Calendar
-                  aria-label="Effective date"
-                  maxValue={parseDate(addDaysIso(MAX_FUTURE_DAYS))}
-                  minValue={parseDate(todayIso())}
-                  onChange={(value) => date.onChange(value ? value.toString() : '')}
-                  value={date.value ? parseDate(date.value) : null}
-                />
-              </div>
-            )}
-          </div>
+          <strong>A future date</strong>
+          <br />
+          Choose a future date (up to 30 days from today).
         </Radio>
       </RadioGroup>
+      {option.value === 'future' && (
+        <div className="effective-date-calendar">
+          <Calendar
+            aria-label="Effective date"
+            maxValue={parseDate(addDaysIso(MAX_FUTURE_DAYS))}
+            minValue={parseDate(todayIso())}
+            onChange={(value) => date.onChange(value ? value.toString() : '')}
+            value={date.value ? parseDate(date.value) : null}
+          />
+        </div>
+      )}
     </div>
   )
 }

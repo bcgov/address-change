@@ -321,15 +321,6 @@ fieldset.app-card {
   background-color: #f1f8fe;
 }
 
-.effective-date-option {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--layout-margin-medium);
-  width: 100%;
-}
-
 .radio-card-group .bcds-react-aria-Radio--Label {
   flex: 1;
 }

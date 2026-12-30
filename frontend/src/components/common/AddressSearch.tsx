@@ -1,5 +1,5 @@
-import { useEffect, useId, useState } from 'react'
-import type { FC } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import type { FC, KeyboardEvent } from 'react'
 import { TextField } from '@bcgov/design-system-react-components'
 import { searchAddresses, type AddressSuggestion } from '@/service/geocoder'
 
@@ -53,8 +53,34 @@ const AddressSearch: FC<Props> = ({
     setResults([])
   }
 
+  const listRef = useRef<HTMLUListElement>(null)
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const buttons = Array.from(listRef.current?.querySelectorAll('button') ?? [])
+    const index = buttons.indexOf(document.activeElement as HTMLButtonElement)
+    const inInput = (event.target as HTMLElement).tagName === 'INPUT'
+    if (event.key === 'ArrowDown' && buttons.length > 0) {
+      event.preventDefault()
+      buttons[Math.min(index + 1, buttons.length - 1)].focus()
+    } else if (event.key === 'ArrowUp' && index >= 0) {
+      event.preventDefault()
+      if (index === 0) (event.currentTarget.querySelector('input') as HTMLInputElement).focus()
+      else buttons[index - 1].focus()
+    } else if (event.key === 'Enter' && inInput) {
+      // Enter in the search box must not submit the wizard form.
+      event.preventDefault()
+      if (results.length > 0) choose(results[0])
+    } else if (event.key === 'Escape' && (query || results.length > 0)) {
+      event.preventDefault()
+      setQuery('')
+      setResults([])
+      ;(event.currentTarget.querySelector('input') as HTMLInputElement).focus()
+    }
+  }
+
   return (
-    <div className="address-search">
+    // biome-ignore lint/a11y/noStaticElementInteractions: delegates arrow-key navigation to the search input and its result buttons
+    <div className="address-search" onKeyDown={onKeyDown}>
       <TextField
         autoComplete="off"
         description={description}
@@ -90,7 +116,12 @@ const AddressSearch: FC<Props> = ({
           'No matching addresses found. Enter the address manually below.'}
       </div>
       {active && results.length > 0 && (
-        <ul aria-label="Address suggestions" className="address-search-results" id={listId}>
+        <ul
+          aria-label="Address suggestions"
+          className="address-search-results"
+          id={listId}
+          ref={listRef}
+        >
           {results.map((suggestion) => (
             <li key={suggestion.label}>
               <button onClick={() => choose(suggestion)} type="button">
