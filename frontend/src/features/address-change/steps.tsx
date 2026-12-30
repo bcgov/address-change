@@ -13,6 +13,7 @@ import CheckboxField from '@/components/common/CheckboxField'
 import FormField from '@/components/common/FormField'
 import FormSection from '@/components/common/FormSection'
 import LoadingPanel from '@/components/common/LoadingPanel'
+import useFocusOnMount from '@/components/common/useFocusOnMount'
 import type { UserSummary } from '@/auth/claims'
 import type { AddressSuggestion } from '@/service/geocoder'
 import { COLLECTION_NOTICE } from './collection-notice'
@@ -459,6 +460,7 @@ export const SubmissionResultPanel: FC<SubmissionResultProps> = (props) => {
   const { referenceNumber, onReturnHome } = props
   const isSuccess = props.status === 'success'
   const repeatedFailure = props.status === 'failed' && (props.attempts ?? 1) >= 3
+  const titleRef = useFocusOnMount<HTMLHeadingElement>()
   return (
     <div className="step-card">
       <div className="step-card-body">
@@ -467,9 +469,9 @@ export const SubmissionResultPanel: FC<SubmissionResultProps> = (props) => {
           role={isSuccess ? 'status' : 'alert'}
           variant={isSuccess ? 'success' : 'danger'}
         >
-          <span className="title result-alert-title">
+          <h3 className="title result-alert-title" ref={titleRef} tabIndex={-1}>
             {isSuccess ? 'Your request has been received' : 'Your request failed unexpectedly'}
-          </span>
+          </h3>
           {referenceNumber && <p>Reference number: {referenceNumber}</p>}
           {props.status === 'success' && <p>Submitted on {formatSubmittedAt(props.submittedAt)}</p>}
           {props.status === 'failed' && <p>Failed on {formatSubmittedAt(props.failedAt)}</p>}

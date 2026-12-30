@@ -72,6 +72,18 @@ describe('SubmissionResultPanel', () => {
     expect(onReturnHome).toHaveBeenCalled()
   })
 
+  test('moves focus to the result heading so screen readers announce it', () => {
+    render(
+      <SubmissionResultPanel
+        onReturnHome={vi.fn()}
+        referenceNumber="req-1"
+        status="success"
+        submittedAt={at}
+      />,
+    )
+    expect(screen.getByRole('heading', { name: 'Your request has been received' })).toHaveFocus()
+  })
+
   test('failure shows reason and wires retry and edit', () => {
     const onRetry = vi.fn()
     const onEdit = vi.fn()

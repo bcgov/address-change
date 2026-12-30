@@ -522,7 +522,12 @@ fieldset.app-card {
 .bcds-Inline-Alert .title.result-alert-title {
   font-size: 28px;
   font-weight: 400;
-  margin-bottom: var(--layout-margin-medium);
+  margin: 0 0 var(--layout-margin-medium);
+  color: inherit;
+}
+
+.bcds-Inline-Alert .title.result-alert-title:focus {
+  outline: none;
 }
 
 .bcds-Inline-Alert:has(.result-alert-title) p {
@@ -739,6 +744,10 @@ fieldset.app-card {
 .other-ways h2 {
   margin: 0 0 var(--layout-margin-medium);
   font-size: var(--typography-font-size-h2);
+}
+
+.login-info h2:focus {
+  outline: none;
 }
 
 .login-info h2 {
