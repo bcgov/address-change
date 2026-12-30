@@ -163,6 +163,33 @@ describe('AddressChangeForm step flow', () => {
     expect(screen.queryByRole('grid')).not.toBeInTheDocument()
   })
 
+  test('move date radios are keyboard navigable and the calendar is outside them', async () => {
+    renderForm({ initialDraft: { idempotencyKey: 'k', step: 2, values: {} } })
+    await screen.findByRole('heading', { name: 'When should this address change take effect?' })
+
+    const today = screen.getByRole('radio', { name: /Update my address effective today/ })
+    for (let i = 0; i < 6 && document.activeElement !== today; i++) await userEvent.tab()
+    expect(today).toHaveFocus()
+    expect(today).toHaveFocus()
+
+    await userEvent.keyboard('{ArrowDown}')
+    const future = screen.getByRole('radio', { name: /Choose a future date/ })
+    expect(future).toBeChecked()
+    expect(future).toHaveFocus()
+
+    const grid = await screen.findByRole('grid')
+    expect(grid.closest('label')).toBeNull()
+    expect(future.closest('label')).not.toContainElement(grid)
+  })
+
+  test('unselected yes/no radio groups are reachable with Tab', async () => {
+    renderForm({ initialDraft: { idempotencyKey: 'k', step: 5, values: {} } })
+    await screen.findByRole('heading', { name: /driver/i })
+    const yes = screen.getByRole('radio', { name: /Yes, I have a valid BC Driver/ })
+    for (let i = 0; i < 6 && document.activeElement !== yes; i++) await userEvent.tab()
+    expect(yes).toHaveFocus()
+  })
+
   test('disables continue on the address step until required fields are filled', async () => {
     renderForm({ initialDraft: { idempotencyKey: 'k', step: 3, values: {} } })
     expect(

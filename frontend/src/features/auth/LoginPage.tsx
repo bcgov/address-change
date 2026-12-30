@@ -3,6 +3,7 @@ import type { FC } from 'react'
 import { Button, Link, Separator } from '@bcgov/design-system-react-components'
 import { useAuth } from '@/auth/auth-context'
 import LoadingPanel from '@/components/common/LoadingPanel'
+import useFocusOnMount from '@/components/common/useFocusOnMount'
 import securityCheck from '@/assets/security-check.png'
 
 const description =
@@ -65,6 +66,7 @@ const otherWays = [
 const LoginPage: FC = () => {
   const { signIn } = useAuth()
   const [isRedirecting, setIsRedirecting] = useState(false)
+  const headingRef = useFocusOnMount<HTMLHeadingElement>()
 
   const startSignIn = () => {
     setIsRedirecting(true)
@@ -84,7 +86,9 @@ const LoginPage: FC = () => {
     <div className="login">
       <section aria-labelledby="login-heading" className="login-grid">
         <div className="login-info">
-          <h2 id="login-heading">Sign in with your B.C Service Card</h2>
+          <h2 id="login-heading" ref={headingRef} tabIndex={-1}>
+            Sign in with your B.C Service Card
+          </h2>
           <p>
             Address Change BC lets you update your address for multiple government services in one
             place. To use this service, you need to sign in with your B.C Service Card.

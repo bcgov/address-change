@@ -1,5 +1,5 @@
-import { useEffect, useId, useState } from 'react'
-import type { FC } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import type { FC, KeyboardEvent } from 'react'
 import { TextField } from '@bcgov/design-system-react-components'
 import { searchAddresses, type AddressSuggestion } from '@/service/geocoder'
 
@@ -53,8 +53,49 @@ const AddressSearch: FC<Props> = ({
     setResults([])
   }
 
+  const listRef = useRef<HTMLUListElement>(null)
+  const containerRef = useRef<HTMLDivElement>(null)
+
+  const focusInput = () => containerRef.current?.querySelector('input')?.focus()
+  const clear = () => {
+    setQuery('')
+    setResults([])
+    focusInput()
+  }
+  const resultButtons = () => Array.from(listRef.current?.querySelectorAll('button') ?? [])
+
+  const onInputKeyDown = (event: KeyboardEvent) => {
+    if (event.key === 'ArrowDown' && results.length > 0) {
+      event.preventDefault()
+      resultButtons()[0]?.focus()
+    } else if (event.key === 'Enter') {
+      // Enter in the search box must not submit the wizard form.
+      event.preventDefault()
+      if (results.length > 0) choose(results[0])
+    } else if (event.key === 'Escape' && (query || results.length > 0)) {
+      event.preventDefault()
+      clear()
+    }
+  }
+
+  const onResultKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const buttons = resultButtons()
+    const index = buttons.indexOf(event.currentTarget)
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      buttons[Math.min(index + 1, buttons.length - 1)].focus()
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      if (index === 0) focusInput()
+      else buttons[index - 1].focus()
+    } else if (event.key === 'Escape') {
+      event.preventDefault()
+      clear()
+    }
+  }
+
   return (
-    <div className="address-search">
+    <div className="address-search" ref={containerRef}>
       <TextField
         autoComplete="off"
         description={description}
@@ -76,6 +117,7 @@ const AddressSearch: FC<Props> = ({
         }
         label={label}
         onChange={setQuery}
+        onKeyDown={onInputKeyDown}
         type="search"
         value={query}
       />
@@ -90,10 +132,15 @@ const AddressSearch: FC<Props> = ({
           'No matching addresses found. Enter the address manually below.'}
       </div>
       {active && results.length > 0 && (
-        <ul aria-label="Address suggestions" className="address-search-results" id={listId}>
+        <ul
+          aria-label="Address suggestions"
+          className="address-search-results"
+          id={listId}
+          ref={listRef}
+        >
           {results.map((suggestion) => (
             <li key={suggestion.label}>
-              <button onClick={() => choose(suggestion)} type="button">
+              <button onClick={() => choose(suggestion)} onKeyDown={onResultKeyDown} type="button">
                 {suggestion.label}
               </button>
             </li>

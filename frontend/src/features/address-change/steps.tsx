@@ -13,6 +13,7 @@ import CheckboxField from '@/components/common/CheckboxField'
 import FormField from '@/components/common/FormField'
 import FormSection from '@/components/common/FormSection'
 import LoadingPanel from '@/components/common/LoadingPanel'
+import useFocusOnMount from '@/components/common/useFocusOnMount'
 import type { UserSummary } from '@/auth/claims'
 import type { AddressSuggestion } from '@/service/geocoder'
 import { COLLECTION_NOTICE } from './collection-notice'
@@ -28,8 +29,8 @@ import {
 
 type FormControl = Control<AddressChangeFormValues>
 
-function yesNoValue(value: boolean | null, yes: string, no: string): string {
-  if (value === null) return ''
+function yesNoValue(value: boolean | null, yes: string, no: string): string | null {
+  if (value === null) return null
   return value ? yes : no
 }
 
@@ -124,7 +125,7 @@ const EffectiveDateOptions: FC<{ control: FormControl }> = ({ control }) => {
           option.onChange(value)
           date.onChange('')
         }}
-        value={option.value ?? ''}
+        value={option.value || null}
       >
         <Radio value="today">
           <strong>Today</strong>
@@ -132,26 +133,22 @@ const EffectiveDateOptions: FC<{ control: FormControl }> = ({ control }) => {
           Update my address effective today ({todayLabel})
         </Radio>
         <Radio value="future">
-          <div className="effective-date-option">
-            <div>
-              <strong>A future date</strong>
-              <br />
-              Choose a future date (up to 30 days from today).
-            </div>
-            {option.value === 'future' && (
-              <div className="effective-date-calendar">
-                <Calendar
-                  aria-label="Effective date"
-                  maxValue={parseDate(addDaysIso(MAX_FUTURE_DAYS))}
-                  minValue={parseDate(todayIso())}
-                  onChange={(value) => date.onChange(value ? value.toString() : '')}
-                  value={date.value ? parseDate(date.value) : null}
-                />
-              </div>
-            )}
-          </div>
+          <strong>A future date</strong>
+          <br />
+          Choose a future date (up to 30 days from today).
         </Radio>
       </RadioGroup>
+      {option.value === 'future' && (
+        <div className="effective-date-calendar">
+          <Calendar
+            aria-label="Effective date"
+            maxValue={parseDate(addDaysIso(MAX_FUTURE_DAYS))}
+            minValue={parseDate(todayIso())}
+            onChange={(value) => date.onChange(value ? value.toString() : '')}
+            value={date.value ? parseDate(date.value) : null}
+          />
+        </div>
+      )}
     </div>
   )
 }
@@ -463,6 +460,7 @@ export const SubmissionResultPanel: FC<SubmissionResultProps> = (props) => {
   const { referenceNumber, onReturnHome } = props
   const isSuccess = props.status === 'success'
   const repeatedFailure = props.status === 'failed' && (props.attempts ?? 1) >= 3
+  const titleRef = useFocusOnMount<HTMLHeadingElement>()
   return (
     <div className="step-card">
       <div className="step-card-body">
@@ -471,9 +469,9 @@ export const SubmissionResultPanel: FC<SubmissionResultProps> = (props) => {
           role={isSuccess ? 'status' : 'alert'}
           variant={isSuccess ? 'success' : 'danger'}
         >
-          <span className="title result-alert-title">
+          <h3 className="title result-alert-title" ref={titleRef} tabIndex={-1}>
             {isSuccess ? 'Your request has been received' : 'Your request failed unexpectedly'}
-          </span>
+          </h3>
           {referenceNumber && <p>Reference number: {referenceNumber}</p>}
           {props.status === 'success' && <p>Submitted on {formatSubmittedAt(props.submittedAt)}</p>}
           {props.status === 'failed' && <p>Failed on {formatSubmittedAt(props.failedAt)}</p>}
