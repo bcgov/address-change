@@ -28,8 +28,8 @@ import {
 
 type FormControl = Control<AddressChangeFormValues>
 
-function yesNoValue(value: boolean | null, yes: string, no: string): string {
-  if (value === null) return ''
+function yesNoValue(value: boolean | null, yes: string, no: string): string | null {
+  if (value === null) return null
   return value ? yes : no
 }
 
@@ -124,7 +124,7 @@ const EffectiveDateOptions: FC<{ control: FormControl }> = ({ control }) => {
           option.onChange(value)
           date.onChange('')
         }}
-        value={option.value ?? ''}
+        value={option.value || null}
       >
         <Radio value="today">
           <strong>Today</strong>
